@@ -1,0 +1,26 @@
+# Local settings, developer tools and generated outputs
+.env
+.env.*
+*.dpapi
+*.p8
+*.pem
+*.key
+*.bin
+*.log
+*.art
+*.hdart
+music.json
+/tools/
+/covers/
+/data/
+/dist/
+/package/
+/incoming/
+/staging/
+/media/
+/AM Hub
+/AM Hub.exe
+/AM-Hub-*.zip
+/AM-Hub-*.tar.gz
+.DS_Store
+Thumbs.db
