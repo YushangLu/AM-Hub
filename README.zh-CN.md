@@ -79,6 +79,9 @@ AM Hub 是一个客户端。本地音乐、公开曲库浏览和可用的试听�
 
 需要 **Go 1.24 或更新版本**。FFmpeg 和 FFprobe 必须位于 `PATH`，或放在构建产物旁的 `tools` 目录。Windows 的正常构建不需要 C 编译器。
 
+<details>
+<summary>展开 Windows、macOS 和 Linux 构建步骤</summary>
+
 ### Windows
 
 ```powershell
@@ -109,34 +112,18 @@ sudo apt-get install build-essential pkg-config libwayland-dev libx11-dev libx11
 
 需要真实音频设备、联网或私有服务的测试默认跳过，可按需开启。Windows 上 `AMHUB_TOOLS` 应填绝对路径；测试时可用 `AMHUB_HOME` 指定独立配置目录。
 
+</details>
+
 ## 项目结构
 
-```text
-.
-├── main.go, state.go, draw.go          窗口循环、应用状态、绘制基础
-├── home.go, editorial.go, browse.go    发现、榜单、搜索与详情页
-├── library.go, listening.go            资料库、队列与播放控制
-├── stage.go, theatre.go, sleeve.go     播放页、全屏视图、封面细节
-├── automix.go, sound.go, shuffle.go    播放偏好、混音与随机顺序
-├── account.go, signin.go               账号状态与登录界面
-├── internal/
-│   ├── catalog/                        Apple Music 曲库、资料库和歌单客户端
-│   ├── engine/                         外部工具、本机服务与下载管道
-│   ├── player/                         FFmpeg 解码、WASAPI/Oto、歌词与 AutoMix
-│   ├── model/                          Track、Page、Settings、Job 等共享模型
-│   ├── locale/                         简体中文与英文文案
-│   ├── dialog/                         系统原生文件对话框
-│   └── appicon/                        应用图标写入工具
-├── cmd/library/                        虚拟机内的资料库桥接程序
-├── cmd/guestbuild/                     构建本机服务镜像的辅助程序
-├── amdl/                               配套播放与下载引擎源码
-├── packaging/windows/                  安装器、包装器和离线包构建脚本
-├── .github/workflows/release.yml       标签触发的 Windows 构建与 GitHub Release 任务
-├── docs/images/                        README 使用的界面截图
-└── THIRD-PARTY.txt                     第三方组件声明
-```
+从 [main.go](main.go) 进入 [桌面应用](internal/desktop/run.go)。窗口事件由 `Run` 处理，[state.go](internal/desktop/state.go) 负责应用状态和后台任务调度。
 
-`internal/catalog` 不依赖界面；`internal/engine` 启动并管理外部程序及其结果；`internal/player` 负责 PCM 解码和音频设备。`state.go` 调度后台工作，并把结果交回 Gio 界面线程。
+| 功能 | 源码 |
+| --- | --- |
+| 桌面界面与测试 | [页面、队列与播放器](internal/desktop/) · [中英文文案](internal/locale/) · [文件对话框](internal/dialog/) |
+| 曲库与播放 | [搜索和歌单](internal/catalog/) · [解码、歌词与 AutoMix](internal/player/) · [共享数据模型](internal/model/) |
+| 下载与服务 | [任务管道](internal/engine/) · [AMDL](amdl/) · [资料库桥接与构建工具](cmd/) |
+| Windows 发布 | [图标](internal/appicon/) · [安装程序与便携版](packaging/windows/) · [GitHub Actions](.github/workflows/release.yml) |
 
 ## 发布构建
 

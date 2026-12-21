@@ -79,6 +79,9 @@ The client only talks to Apple Music and the other services through its normal n
 
 Use Go **1.24 or newer**. FFmpeg and FFprobe must be available on `PATH`, or placed in a `tools` directory beside the built executable. Windows users need no C compiler for the normal build.
 
+<details>
+<summary>Build instructions for Windows, macOS and Linux</summary>
+
 ### Windows
 
 ```powershell
@@ -109,34 +112,18 @@ Then run the same `go mod verify`, tests, `go vet` and `go build -trimpath -o "A
 
 Optional tests that need a real audio device, network access or private services are opt-in and skip by default. On Windows, `AMHUB_TOOLS` should be an absolute path; `AMHUB_HOME` selects an isolated profile for tests.
 
+</details>
+
 ## Project layout
 
-```text
-.
-├── main.go, state.go, draw.go          Window loop, app state, rendering primitives
-├── home.go, editorial.go, browse.go    Discover, charts, search and detail pages
-├── library.go, listening.go            Library, queue and player controls
-├── stage.go, theatre.go, sleeve.go     Player pages, full-screen views, artwork
-├── automix.go, sound.go, shuffle.go    Playback preferences and transitions
-├── account.go, signin.go               Account state and sign-in UI
-├── internal/
-│   ├── catalog/                        Apple Music catalog, library and playlist client
-│   ├── engine/                         Tools, local service and download pipeline
-│   ├── player/                         FFmpeg decoding, WASAPI/Oto, lyrics, AutoMix DSP
-│   ├── model/                          Shared Track, Page, Settings and Job models
-│   ├── locale/                         Simplified Chinese and English messages
-│   ├── dialog/                         Native file dialogs
-│   └── appicon/                        Application icon writer
-├── cmd/library/                        Linux guest library bridge
-├── cmd/guestbuild/                     Build helper for the local-service guest image
-├── amdl/                               Companion streaming and download engine source
-├── packaging/windows/                  Installer, bootstrap and offline-package scripts
-├── .github/workflows/release.yml       Tagged Windows build and GitHub Release job
-├── docs/images/                        Screenshots used by the README files
-└── THIRD-PARTY.txt                     Third-party notices
-```
+[main.go](main.go) calls [desktop.Run](internal/desktop/run.go) to start the window event loop. [state.go](internal/desktop/state.go) manages application state and background tasks.
 
-`internal/catalog` is UI-independent; `internal/engine` launches helper processes and handles their results; `internal/player` decodes PCM and manages audio devices. `state.go` coordinates background work and posts results back to the Gio UI thread.
+| Area | Source |
+| --- | --- |
+| Desktop UI and tests | [Views, queue and playback controls](internal/desktop/) · [Translations](internal/locale/) · [File dialogs](internal/dialog/) |
+| Catalog and playback | [Search and playlists](internal/catalog/) · [Decoding, lyrics and AutoMix](internal/player/) · [Shared models](internal/model/) |
+| Downloads and services | [Task pipeline](internal/engine/) · [AMDL](amdl/) · [Library bridge and build tools](cmd/) |
+| Windows releases | [Icons](internal/appicon/) · [Installer and portable build](packaging/windows/) · [GitHub Actions](.github/workflows/release.yml) |
 
 ## Release builds
 
