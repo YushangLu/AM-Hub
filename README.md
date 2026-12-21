@@ -1,55 +1,96 @@
 # AM Hub
 
-[简体中文](README.zh-CN.md)
+**English** · [简体中文](README.zh-CN.md)
 
-AM Hub is a native music player for Windows, macOS and Linux. Browse the Apple Music catalog, build a queue from local music and follow synchronized lyrics. Go and Gio draw the interface directly, without a browser runtime.
+AM Hub is a native desktop music player written in Go with a [Gio](https://gioui.org/) interface. It brings Apple Music catalog browsing, your local music library, synchronized lyrics, queue management, AutoMix and download tasks into one desktop app. The interface is drawn directly by the application; no browser runtime, Electron or WebView is required.
 
-![Tide with a landscape cover and synchronized lyrics](docs/images/tide.png)
+![AM Hub Tide full-screen player with synced lyrics](docs/images/tide.png)
 
-## Start listening
+## Highlights
 
-Open `AM Hub.exe` in the project folder. Local audio playback and file inspection require FFmpeg and FFprobe.
+- **Native and responsive:** Go and Gio handle windows, drawing, typography, pointer input and animation directly. Windows audio uses WASAPI; other platforms use Oto.
+- **Apple Music catalog:** Discover editorial collections, charts, genres, albums, artists, playlists and music videos. Search in five categories or paste an Apple Music share link.
+- **Local library:** Import individual files or scan folders. Favorites, recently played tracks and the local index are kept on this device; removing an index entry does not delete the music file.
+- **Thoughtful playback:** Persistent queue, shuffle, repeat, drag-to-reorder, optional WASAPI exclusive output and separate streaming/download quality preferences. Online full-track playback supports AAC, ALAC and Dolby Atmos streams when the connected service provides them.
+- **AutoMix:** Analyze the ending and the next track's intro, then blend or shorten the overlap. Beat alignment is attempted when tempos are close. AutoMix never edits downloaded files.
+- **Synchronized lyrics:** Read sidecar LRC/TTML/TXT files or cached lyrics first, then the connected service and LRCLIB. Click a line to seek, adjust timing per track, export LRC and optionally stay fully local.
+- **Two full-screen experiences:** *Tide* lets you swipe the cover to change tracks. *Vinyl* turns the artwork into a draggable record with a tonearm. High-resolution artwork loads on demand.
+- **Bilingual interface:** Follow the system language or choose Simplified Chinese / English independently from the catalog storefront.
+- **Downloads:** Review tasks, choose per-task output preferences and keep completed files in the local library. A compatible local service is required for authorized downloads.
 
-Go to **Library → Local → Import** to choose audio files or scan a folder. No account is needed for local music. Click the search field to browse categories or paste an Apple Music link.
+![AM Hub Vinyl full-screen player](docs/images/vinyl.png)
 
-**Settings → Preferences → Language** offers System default, 简体中文 and English. Chinese system languages select Simplified Chinese. Other languages select English. Changes take effect immediately. Storefront selection is separate and determines catalog availability.
+## Features at a glance
 
-## What you can do
-
-| View | Controls |
+| Area | What it does |
 | --- | --- |
-| Discover | Browse editorial collections, new releases, playlists and videos. Select a heading to open its collection. |
-| Charts | Switch between songs, albums, playlists, videos, city charts and regional top lists. Filter by genre. |
-| Library | Manage local favorites, listening history and indexed music. Use a connected account to view cloud music and manage eligible playlists. |
-| Player | Shuffle, repeat, reorder the queue and use AutoMix for overlapping transitions. Click a synced lyric to seek. |
-| Full screen | Choose Tide or Vinyl. Swipe the cover in Tide to skip tracks, or drag around the record in Vinyl to seek. |
-| Downloads | Review tasks and select a preferred format when a compatible service is available. Download quality and streaming quality are independent. |
-
-![Vinyl with the record, tonearm and lyric controls](docs/images/vinyl.png)
+| Discover | Editorial features, new releases, playlists, videos, genre and mood collections. |
+| Charts | Songs, albums, playlists, videos, city charts and daily/global rankings with genre filters. |
+| Search | Songs, albums, artists, playlists and music videos; share-link parsing and paginated results. |
+| Library | Local import and scanning, favorites, recent history, cloud library and editable playlists when signed in. |
+| Player | Queue editing, shuffle, repeat, seek preview, volume curve, AutoMix and live signal information. |
+| Lyrics | Synced line highlighting, line click-to-seek, manual offset, refresh, local-only mode and LRC export. |
+| Full screen | Tide and Vinyl visual styles, artwork details, gesture seeking and keyboard control. |
+| Downloads | Persistent task list, cancel/retry, formats, artwork, lyrics, naming and optional converted copies. |
 
 ### Keyboard shortcuts
 
 | Key | Action |
 | --- | --- |
-| F11 / Esc | Toggle full screen / close the frontmost panel |
-| Space | Play or pause |
-| ← / → | Previous or next track |
-| Shift + ← / → | Seek five seconds |
-| Ctrl + K (⌘ K on macOS) | Focus search |
-| Ctrl + L / Ctrl + Q | Lyrics / queue |
-| Ctrl + S | Toggle shuffle |
+| `F11` / `Esc` | Toggle full screen / close the frontmost panel |
+| `Space` | Play or pause |
+| `←` / `→` | Previous or next track |
+| `Shift` + `←` / `→` | Seek backward or forward five seconds |
+| `Ctrl+K` (`⌘K` on macOS) | Focus search |
+| `Ctrl+L` / `Ctrl+Q` | Lyrics / playback queue |
+| `Ctrl+S` | Toggle shuffle |
+| `Alt` + `←` / `→` | Navigate back or forward |
 
-## Scope and privacy
+## Running AM Hub
 
-The public catalog and available previews require a network connection. Open **Apple Music Account** in the app to connect your cloud library through the local service. Full tracks, downloads and library actions depend on your service, permissions and region. Actual output depends on the source, decoder and device. WASAPI exclusive mode is available on Windows.
+This repository contains **source code only**. Release executables, downloaded music and bundled third-party tools are not committed.
 
-Use **Settings → Open data folder** to locate your profile. Keep personal settings and session files private. Removing an entry from the local library leaves the file on disk. Turn on **Local lyrics only** to disable online matching.
+For a packaged Windows build, run the supplied AM Hub installer or portable archive. A full offline package includes the client and the external tools listed below. To run a build directly from source, see [Build from source](#build-from-source).
 
-AM Hub is an independent project, unaffiliated with Apple. Use only media and services you are authorized to access.
+AM Hub is a client application. Local music, public catalog browsing and available previews work without an account. **Signing in to a cloud library, streaming full tracks and downloading content depend on a separately supplied, compatible local service and the permissions of your Apple Music account.** No subscription, account credentials or DRM components are included in this repository.
+
+## Dependencies and runtime components
+
+| Component | Needed for | Notes |
+| --- | --- | --- |
+| Go 1.24+ | Building from source | The desktop client module is defined by `go.mod`. |
+| [Gio](https://gioui.org/) 0.8.0 | Window, UI, text, input | Vendored through Go modules; no browser runtime. |
+| [Oto](https://github.com/ebitengine/oto) 3.3.3 | Cross-platform audio output | Windows uses WASAPI directly, with Oto as a fallback. |
+| FFmpeg and FFprobe | Audio decoding, PCM output, probing, artwork, conversion | Put both in a sibling `tools` directory or on `PATH`. |
+| AMDL (`amdl`) | Authorized full-track streaming and downloads | Companion executable; place under `tools` or set `AMHUB_TOOLS`. |
+| wrapper-lite / QEMU | Local Apple Music account, licensing and playlist service | Required by the optional full-track, cloud-library and download features. Use only a trusted compatible build. |
+| LRCLIB | Public lyric matching | Network service used only when online lyrics are enabled and no local lyrics are available. |
+
+The client only talks to Apple Music and the other services through its normal network clients. The optional `tools` directory is intentionally ignored by Git so credentials, session files and platform binaries cannot be committed by accident.
 
 ## Build from source
 
-Use Go 1.24 or later. Source builds need FFmpeg and FFprobe on PATH or in a sibling `tools` directory. On macOS install Xcode Command Line Tools. On Ubuntu 24.04 install the native build dependencies first.
+Use Go **1.24 or newer**. FFmpeg and FFprobe must be available on `PATH`, or placed in a `tools` directory beside the built executable. Windows users need no C compiler for the normal build.
+
+### Windows
+
+```powershell
+go mod verify
+go test ./...
+go vet ./...
+go build -trimpath -ldflags="-s -w -H windowsgui" -o "AM Hub.exe" .
+go run icon_windows.go "AM Hub.exe"
+```
+
+The client searches its own `tools` directory for FFmpeg, FFprobe and AMDL. `AMHUB_TOOLS` can point to a trusted tools directory instead.
+
+### macOS
+
+Install Xcode Command Line Tools and FFmpeg/FFprobe, then run `go build -trimpath -o "AM Hub" .` from the directory containing `go.mod`.
+
+### Linux
+
+On Ubuntu 24.04 install the native build dependencies first:
 
 ```sh
 sudo apt-get install build-essential pkg-config libwayland-dev libx11-dev libx11-xcb-dev \
@@ -57,24 +98,57 @@ sudo apt-get install build-essential pkg-config libwayland-dev libx11-dev libx11
   libvulkan-dev libasound2-dev libxfixes-dev fonts-noto-cjk ffmpeg
 ```
 
-Run the tests and build for your host in the directory containing `go.mod`.
+Then run the same `go mod verify`, tests, `go vet` and `go build -trimpath -o "AM Hub" .` commands above.
 
-```sh
-go mod verify
-go test ./...
-go vet ./...
-go build -trimpath -o "AM Hub" .
+Optional tests that need a real audio device, network access or private services are opt-in and skip by default. On Windows, `AMHUB_TOOLS` should be an absolute path; `AMHUB_HOME` selects an isolated profile for tests.
+
+## Project layout
+
+```text
+.
+├── main.go, state.go, draw.go          Window loop, app state, rendering primitives
+├── home.go, editorial.go, browse.go    Discover, charts, search and detail pages
+├── library.go, listening.go            Library, queue and player controls
+├── stage.go, theatre.go, sleeve.go     Player pages, full-screen views, artwork
+├── automix.go, sound.go, shuffle.go    Playback preferences and transitions
+├── account.go, signin.go               Account state and sign-in UI
+├── internal/
+│   ├── catalog/                        Apple Music catalog, library and playlist client
+│   ├── engine/                         Tools, local service and download pipeline
+│   ├── player/                         FFmpeg decoding, WASAPI/Oto, lyrics, AutoMix DSP
+│   ├── model/                          Shared Track, Page, Settings and Job models
+│   ├── locale/                         Simplified Chinese and English messages
+│   ├── dialog/                         Native file dialogs
+│   └── appicon/                        Application icon writer
+├── cmd/library/                        Linux guest library bridge
+├── cmd/guestbuild/                     Build helper for the local-service guest image
+├── docs/images/                        Screenshots used by the README files
+└── THIRD-PARTY.txt                     Third-party notices
 ```
 
-For a Windows GUI build with the application icon, use PowerShell.
+`internal/catalog` is UI-independent; `internal/engine` launches helper processes and handles their results; `internal/player` decodes PCM and manages audio devices. `state.go` coordinates background work and posts results back to the Gio UI thread.
 
-```powershell
-go build -trimpath -ldflags="-s -w -H windowsgui" -o "AM Hub.exe" .
-go run icon_windows.go "AM Hub.exe"
-```
+## Configuration and data
 
-Use `AMHUB_HOME` for an isolated test profile and `AMHUB_TOOLS` to locate the local service and download tools. For playback, put FFmpeg and FFprobe in the sibling `tools` folder or on PATH.
+| Item | Location / variable |
+| --- | --- |
+| User profile | `%APPDATA%\AM Hub` on Windows; an existing compatible `%APPDATA%\MusicDL` directory may be reused for continuity. |
+| Isolated test profile | `AMHUB_HOME` |
+| External tools | `tools` beside the executable, or `AMHUB_TOOLS` |
+| Saved settings and index | `music.json` inside the profile |
+| Covers and lyrics cache | `covers/` and `lyrics/` inside the profile |
+| Playback login/session | `wrapper/` inside the profile. Never share it or commit it. |
 
-## Acknowledgments
+The app writes `music.json` to a temporary file and then replaces the previous file. If an existing file cannot be read, it opens in read-only mode instead of overwriting the profile. Removing a song from the local list never removes the audio file.
 
-Built with [Gio](https://gioui.org/) and Go. Project references include [musicdl](https://github.com/CharlesPikachu/musicdl) and [apple-music-downloader](https://github.com/zhaarey/apple-music-downloader). See [third-party notices](THIRD-PARTY.txt) for dependency licenses.
+## Scope, privacy and legal notes
+
+- AM Hub is an independent project and is not affiliated with Apple. Only use media and services you are authorized to access.
+- Public catalog and preview availability varies by storefront and network conditions. Full-track streaming, downloading and cloud-library actions require a valid subscription, the correct region and a compatible local service.
+- Quality choices are preferences. Actual output depends on the selected source, decoder, Bluetooth/audio device and operating system; Dolby Atmos compatibility does not guarantee object-based output on every device. WASAPI exclusive mode is Windows-only.
+- Enable **Local lyrics only** to prevent online lyric matching. Hide or remove personal profile/session files before sharing diagnostics.
+- Third-party components remain under their respective licenses. See [THIRD-PARTY.txt](THIRD-PARTY.txt) and the notices distributed with external tools.
+
+## Acknowledgements
+
+Built with [Go](https://go.dev/) and [Gio](https://gioui.org/). Project references include [musicdl](https://github.com/CharlesPikachu/musicdl) and [apple-music-downloader](https://github.com/zhaarey/apple-music-downloader). Thank you to the maintainers of the referenced and bundled open-source components.
