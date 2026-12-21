@@ -14,7 +14,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,25 +25,33 @@ import (
 )
 
 type art struct {
+	cancel  context.CancelFunc
 	pic     paint.ImageOp
 	tone    C
 	seen    uint64
 	failed  time.Time
 	arrived time.Time
 }
+type artRequest struct {
+	src   string
+	ctx   context.Context
+	entry *art
+}
 type Artwork struct {
-	items   map[string]*art
-	index   uint64
-	ch      chan string
-	dir     string
-	ctx     context.Context
-	post    func(func())
-	disc    paint.ImageOp
-	shadows [2]paint.ImageOp
+	items       map[string]*art
+	index       uint64
+	visibleFrom uint64
+	ch          chan artRequest
+	later       func(time.Time)
+	dir         string
+	ctx         context.Context
+	post        func(func())
+	disc        paint.ImageOp
+	shadows     [2]paint.ImageOp
 }
 
 func pictures(u *UI) *Artwork {
-	a := &Artwork{items: map[string]*art{}, ch: make(chan string, 80), ctx: u.ctx, dir: filepath.Join(u.dir, "covers"), post: u.post}
+	a := &Artwork{items: map[string]*art{}, ch: make(chan artRequest, 80), ctx: u.ctx, dir: filepath.Join(u.dir, "covers"), post: u.post, later: u.later}
 	os.MkdirAll(a.dir, 0700)
 	for range 3 {
 		go a.worker()
@@ -71,24 +78,45 @@ func (a *Artwork) get(src string) *art {
 	}
 	a.index++
 	if x := a.items[src]; x != nil && (x.failed.IsZero() || time.Since(x.failed) < time.Minute) {
+		if !x.failed.IsZero() && a.later != nil {
+			a.later(x.failed.Add(time.Minute))
+		}
 		x.seen = a.index
 		return x
 	}
-	if len(a.items) >= 46 {
+	if strings.HasPrefix(src, "embedded:") {
+		return nil
+	}
+	for len(a.items) >= 46 && a.items[src] == nil {
 		var oldest string
 		seq := a.index
+		if a.visibleFrom > 0 {
+			seq = a.visibleFrom
+		}
 		for k, v := range a.items {
 			if v.seen < seq {
 				seq = v.seen
 				oldest = k
 			}
 		}
+		if oldest == "" {
+			break
+		}
+		if old := a.items[oldest]; old != nil && old.cancel != nil {
+			old.cancel()
+		}
 		delete(a.items, oldest)
 	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	entry := &art{seen: a.index, cancel: cancel}
 	select {
-	case a.ch <- src:
-		a.items[src] = &art{seen: a.index}
+	case a.ch <- artRequest{src, ctx, entry}:
+		a.items[src] = entry
 	default:
+		cancel()
+		if a.later != nil {
+			a.later(time.Now().Add(150 * time.Millisecond))
+		}
 	}
 	return a.items[src]
 }
@@ -97,10 +125,15 @@ func (a *Artwork) worker() {
 		select {
 		case <-a.ctx.Done():
 			return
-		case s := <-a.ch:
-			im, c := a.read(s)
+		case job := <-a.ch:
+			if job.ctx.Err() != nil {
+				continue
+			}
+			im, c := a.readContext(job.ctx, job.src, true)
+			job.entry.cancel()
 			a.post(func() {
-				if t := a.items[s]; t != nil {
+				if t := a.items[job.src]; t == job.entry {
+					t.cancel = nil
 					if im != nil {
 						t.pic = paint.NewImageOp(im)
 						t.tone = c
@@ -113,12 +146,12 @@ func (a *Artwork) worker() {
 		}
 	}
 }
-func (a *Artwork) read(src string) (*image.RGBA, C) {
-	return a.readContext(a.ctx, src, true)
-}
 func (a *Artwork) readContext(parent context.Context, src string, cache bool) (*image.RGBA, C) {
-	u, e := url.Parse(src)
-	if e != nil || !artHost(u) || parent.Err() != nil {
+	return a.readFrom(parent, sleeveHTTP, src, cache)
+}
+func (a *Artwork) readFrom(parent context.Context, client *http.Client, src string, cache bool) (*image.RGBA, C) {
+	sources := artworkVariants(T{Cover: src}, false)
+	if len(sources) == 0 || parent.Err() != nil {
 		return nil, C{}
 	}
 	path := filepath.Join(a.dir, fmt.Sprintf("%x.art", sha256.Sum256([]byte(src)))[:32]+".art")
@@ -127,35 +160,46 @@ func (a *Artwork) readContext(parent context.Context, src string, cache bool) (*
 			return makeCover(im)
 		}
 	}
-	if parent.Err() != nil {
-		return nil, C{}
+	ctx, cancel := context.WithTimeout(parent, 12*time.Second)
+	defer cancel()
+	for _, candidate := range sources {
+		if ctx.Err() != nil {
+			break
+		}
+		attempt, stop := context.WithTimeout(ctx, 5*time.Second)
+		im, buf, status := fetchThumbnail(attempt, client, candidate)
+		stop()
+		if status == http.StatusTooManyRequests {
+			break
+		}
+		if im != nil && ctx.Err() == nil {
+			if cache && len(buf) < 1<<20 {
+				os.WriteFile(path, buf, 0600)
+			}
+			return makeCover(im)
+		}
 	}
-	ctx, c := context.WithTimeout(parent, time.Second*9)
-	defer c()
+	return nil, C{}
+}
+
+func fetchThumbnail(ctx context.Context, client *http.Client, src string) (image.Image, []byte, int) {
 	req, e := http.NewRequestWithContext(ctx, "GET", src, nil)
 	if e != nil {
-		return nil, C{}
+		return nil, nil, 0
 	}
-	res, e := sleeveHTTP.Do(req)
+	res, e := client.Do(req)
 	if e != nil {
-		return nil, C{}
+		return nil, nil, 0
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 || res.ContentLength > 5<<20 {
-		return nil, C{}
+		return nil, nil, res.StatusCode
 	}
 	buf, e := io.ReadAll(io.LimitReader(res.Body, (5<<20)+1))
 	if e != nil || ctx.Err() != nil {
-		return nil, C{}
+		return nil, nil, res.StatusCode
 	}
-	im := decodeThumbnail(buf)
-	if im == nil || ctx.Err() != nil {
-		return nil, C{}
-	}
-	if cache && len(buf) < 1<<20 {
-		os.WriteFile(path, buf, 0600)
-	}
-	return makeCover(im)
+	return decodeThumbnail(buf), buf, res.StatusCode
 }
 
 func decodeThumbnail(buf []byte) image.Image {

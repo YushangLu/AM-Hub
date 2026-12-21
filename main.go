@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"gioui.org/app"
+	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/system"
 	"gioui.org/layout"
@@ -122,8 +123,8 @@ func main() {
 		}
 		rendered := false
 		var ops op.Ops
-		for {
-			switch e := w.Event().(type) {
+		u.runEvents(w.Event, func(ev event.Event) {
+			switch e := ev.(type) {
 			case app.DestroyEvent:
 				u.shutdown()
 				if checkWindow {
@@ -159,9 +160,62 @@ func main() {
 				}
 				u.commit()
 			}
-		}
+		})
 	}()
 	app.Main()
+}
+
+// Window.Event blocks when the native window stops drawing. Only the event
+// read runs on another goroutine. Wait for acknowledgement before reading
+// again: Gio treats the next Event call as completion of the previous frame.
+func (u *UI) runEvents(next func() event.Event, handle func(event.Event)) {
+	events := make(chan event.Event)
+	handled := make(chan struct{})
+	go func() {
+		for {
+			e := next()
+			events <- e
+			if _, done := e.(app.DestroyEvent); done {
+				return
+			}
+			<-handled
+		}
+	}()
+
+	// A frame already services playback. Arm the fallback only while there
+	// is work, and never depend on a platform-specific minimized flag.
+	const interval = 120 * time.Millisecond
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	var tick <-chan time.Time
+	arm := func() {
+		if u.buffering || u.started && !u.audio.State().Paused || u.dirty && !u.readOnly {
+			timer.Reset(interval)
+			tick = timer.C
+		} else {
+			timer.Stop()
+			tick = nil
+		}
+	}
+	arm()
+	for {
+		select {
+		case now := <-tick:
+			u.g = layout.Context{Now: now}
+			u.updatePlayback()
+			u.flushChanges()
+			arm()
+		case e := <-events:
+			handle(e)
+			if _, done := e.(app.DestroyEvent); done {
+				return
+			}
+			handled <- struct{}{}
+			if _, frame := e.(app.FrameEvent); frame {
+				arm()
+			}
+		}
+	}
 }
 func (u *UI) commit() {
 	if u.intent != nil {
@@ -300,9 +354,6 @@ func (u *UI) draw(g layout.Context) {
 	u.tip = ""
 	u.frame++
 	u.overlay = false
-	for n := len(u.pending); n > 0; n-- {
-		(<-u.pending)()
-	}
 	if u.frame%60 == 0 {
 		for k, h := range u.hits {
 			if u.frame-h.frame > 3 {
@@ -310,32 +361,9 @@ func (u *UI) draw(g layout.Context) {
 			}
 		}
 	}
-	u.progress = u.audio.State()
-	if u.started && u.progress.Mixing && (u.progress.Handoff || u.progress.Ended || u.progress.Error != "") {
-		u.promoteMix()
-	}
-	u.planMix()
-	if u.started && u.remember && u.progress.Playing {
-		u.remember = false
-		u.db.Recent = front(u.db.Recent, u.now())
-		u.db.Recent = u.db.Recent[:min(150, len(u.db.Recent))]
-		u.change()
-	}
-	if u.started && u.progress.Error != "" {
-		if u.streaming && u.remember && u.drawer == "" {
-			u.playIssue = u.progress.Error
-			u.menuTrack = u.now()
-			u.pop("playhelp")
-		}
-		u.notify(u.progress.Error)
-		u.stop()
-	}
-	if u.started && u.progress.Ended {
-		u.step(1, true)
-	}
+	u.updatePlayback()
 	active := u.progress.Playing || u.progress.Loading || u.buffering
 	if active {
-		u.lastUse = g.Now
 		delay := 120 * time.Millisecond
 		if u.full && u.progress.Playing && !u.db.ReduceMotion {
 			if u.theatre.active {
@@ -359,7 +387,7 @@ func (u *UI) draw(g layout.Context) {
 				break
 			}
 		}
-		if u.minimized && g.Now.Sub(u.lastUse) > 5*time.Minute && !u.connection.checking && !u.screen.Loading && !u.streaming && !u.removing {
+		if u.minimized && !u.started && !u.buffering && g.Now.Sub(u.lastUse) > 5*time.Minute && !u.connection.checking && !u.screen.Loading && !u.streaming && !u.removing {
 			u.sleeping = true
 			u.disconnect(false, nil)
 		} else {
@@ -371,8 +399,45 @@ func (u *UI) draw(g layout.Context) {
 	u.syncSleeve()
 	u.present(g)
 }
+
+// Decoder completions and queued callbacks must be consumed together, even
+// when there is no frame to render. All queue mutations stay on this loop.
+func (u *UI) updatePlayback() {
+	for n := len(u.pending); n > 0; n-- {
+		(<-u.pending)()
+	}
+	u.progress = u.audio.State()
+	if u.started && u.progress.Mixing && (u.progress.Handoff || u.progress.Ended || u.progress.Error != "") {
+		u.promoteMix()
+	}
+	u.planMix()
+	if u.started && u.remember && u.progress.Playing {
+		u.remember = false
+		u.db.Recent = front(u.db.Recent, u.now())
+		u.db.Recent = u.db.Recent[:min(150, len(u.db.Recent))]
+		u.change()
+	}
+	if u.started && u.progress.Error != "" {
+		if u.streaming && u.remember && u.drawer == "" {
+			u.playIssue = u.progress.Error
+			u.menuTrack = u.now()
+			u.pop("playhelp")
+		}
+		u.notify(u.progress.Error)
+		u.stop()
+	}
+	if u.started && u.progress.Ended {
+		u.step(1, true)
+		u.progress = u.audio.State()
+	}
+	if u.progress.Playing || u.progress.Loading || u.buffering {
+		u.lastUse = u.g.Now
+	}
+}
 func (u *UI) present(g layout.Context) {
 	defer u.trimPlaylistCovers()
+	// Don't evict a visible card to load another card in the same frame.
+	u.imgs.visibleFrom = u.imgs.index + 1
 	u.box(R{0, 0, u.W + 1, u.H + 1}, 0, bg)
 	if u.theatre.active {
 		u.blocked = false

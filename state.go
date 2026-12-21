@@ -311,6 +311,7 @@ func (u *UI) scan(path string) {
 type screen struct {
 	Key, Query, Tab       string
 	ShelfTitle, GenreName string
+	CardCover             string
 	Data                  Page
 	Offset, Index         int
 	Error                 string
@@ -469,6 +470,15 @@ func (u *UI) navigate(k, q string) {
 	u.shown = nil
 	u.wake()
 }
+func (s screen) canReload() bool {
+	switch s.Key {
+	case "", "local", "favs", "jobs", "queue", "history", "settings":
+		return false
+	case "shelf":
+		return s.Query != ""
+	}
+	return true
+}
 func (u *UI) load(more string) {
 	u.serial++
 	seq := u.serial
@@ -477,11 +487,7 @@ func (u *UI) load(more string) {
 	}
 	s := u.screen
 	k := s.Key
-	switch k {
-	case "local", "favs", "jobs", "queue", "history", "settings":
-		return
-	}
-	if k == "" || k == "shelf" && s.Query == "" {
+	if !s.canReload() {
 		return
 	}
 	if s.privatePage() && !u.client.Signed() {

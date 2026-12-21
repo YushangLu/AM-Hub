@@ -23,7 +23,7 @@ func (r resource) editorialCard(country string) (model.Card, bool) {
 	if !safeID.MatchString(r.ID) {
 		return model.Card{}, false
 	}
-	x := model.Card{ID: r.ID, Title: first(a.ShortName, a.Name, a.EditorialNotes.Name), Cover: first(a.cover(), safeMedia(imageFormat.Replace(a.EditorialArtwork.SubscriptionCover.URL))), URL: a.URL}
+	x := model.Card{ID: r.ID, Title: first(a.ShortName, a.Name, a.EditorialNotes.Name), Cover: a.cover(), URL: a.URL}
 	if x.Title == "" {
 		return x, false
 	}

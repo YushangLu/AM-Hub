@@ -314,6 +314,9 @@ func (u *UI) typeset(r R, s string, size int, c C, bold bool, lines int, style t
 }
 func tr(s string) string { return locale.Text(s) }
 func (u *UI) mediaText(r R, s string, size int, c C, bold bool, align ...int) {
+	if s == "未知艺人" || s == "未命名" {
+		s = tr(s)
+	}
 	style := bodyText
 	if bold && size >= 23 {
 		style = displayText
@@ -598,7 +601,23 @@ func (u *UI) button(id string, r R, k, tip string, sz int, c C, fn func()) {
 	}
 }
 func (u *UI) pill(id string, r R, k, s string, main bool, fn func()) {
-	h := u.hot(id, r, "")
+	label := tr(s)
+	size := 13
+	tw := u.labelWidth(label, size, bodyText)
+	if k != "" && tw+40 > r.w {
+		size = 12
+		tw = u.labelWidth(label, size, bodyText)
+	}
+	// Keep a real gap between the glyph and the translated label. Prefer
+	// the complete action name when a compact pill cannot fit both.
+	if tw+36 > r.w {
+		k = ""
+	}
+	tip := ""
+	if tw+8 > r.w {
+		tip = s
+	}
+	h := u.hot(id, r, tip)
 	fill, txt := raised, fg
 	if main {
 		fill = fg
@@ -612,11 +631,13 @@ func (u *UI) pill(id string, r R, k, s string, main bool, fn func()) {
 	defer u.zoomAt(r, 1-.045*u.press(h))()
 	u.box(r, 10, fill)
 	if k != "" {
-		u.icon(R{r.x + 12, r.y, 20, r.h}, k, 18, txt)
-		r.x += 26
-		r.w -= 24
+		left := r.x + (r.w-tw-26)/2
+		u.icon(R{left, r.y, 20, r.h}, k, 18, txt)
+		r.x, r.w = left+26, tw
+	} else {
+		r.x, r.w = r.x+4, r.w-8
 	}
-	u.text(r, s, 13, txt, true, 1)
+	u.rawTypeset(r, label, size, txt, true, 1, bodyText, 1)
 	if h.clicked {
 		u.intent = fn
 	}
@@ -797,6 +818,19 @@ func (u *UI) editor(id string, r R, e *widget.Editor, hint string, submit func()
 	tail := 18
 	if id == "search" && e.Text() != "" {
 		tail = 39
+	} else if id == "search" && r.w >= 326 && !g.Focused(e) {
+		tail = 66
+	}
+	if e.Len() == 0 && u.labelWidth(ed.Hint, int(ed.TextSize), bodyText) > r.w-pad-tail {
+		switch id {
+		case "search":
+			ed.Hint = tr("搜索音乐")
+			if u.labelWidth(ed.Hint, int(ed.TextSize), bodyText) > r.w-pad-tail {
+				ed.Hint = tr("搜索")
+			}
+		case "filter":
+			ed.Hint = tr("筛选")
+		}
 	}
 	g.Constraints.Max = image.Pt(u.p(max(1, r.w-pad-tail)), u.p(r.h-4))
 	g.Constraints.Min = image.Pt(g.Constraints.Max.X, 0)

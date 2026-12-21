@@ -424,8 +424,9 @@ func (u *UI) fullPlayer() {
 	area := layout.reading
 	edge := area.x + area.w
 	inQueue := u.playerTab == "queue"
-	underlineX := []int{area.x, area.x + 65}
-	underlineW := []int{40, 40}
+	underlineW := []int{u.labelWidth(tr("歌词"), 20, bodyText), u.labelWidth(tr("队列"), 20, bodyText)}
+	underlineX := []int{area.x, area.x + underlineW[0] + 25}
+	tabEnd := underlineX[1] + underlineW[1] + 14
 	for j, label := range []string{"歌词", "队列"} {
 		key := []string{"lyrics", "queue"}[j]
 		r := R{underlineX[j] - 7, headY - 21, underlineW[j] + 14, 42}
@@ -452,9 +453,9 @@ func (u *UI) fullPlayer() {
 	if !inQueue {
 		travel = 1 - travel
 	}
-	u.box(R{area.x + int(65*travel), headY + 21, 40, 2}, 2, accent)
+	u.box(R{area.x + int(float64(underlineX[1]-area.x)*travel), headY + 21, underlineW[0] + int(float64(underlineW[1]-underlineW[0])*travel), 2}, 2, accent)
 	if inQueue {
-		u.text(R{area.x + 163, headY - 17, area.w - 212, 34}, fmt.Sprintf("%d 首", len(u.db.Queue)), 13, sub, true, 2)
+		u.text(R{tabEnd, headY - 17, edge - tabEnd - 49, 34}, fmt.Sprintf("%d 首", len(u.db.Queue)), 13, sub, true, 2)
 		if len(u.db.Queue) > 0 {
 			u.button("clearqueue", R{edge - 32, headY - 20, 40, 40}, "removeall", "清空队列", 20, sub, u.clearQueue)
 		}
@@ -465,10 +466,12 @@ func (u *UI) fullPlayer() {
 				u.pill("follow", R{edge - 176, headY - 16, 96, 32}, "", "回到当前行", true, func() { u.lyricManual = time.Time{} })
 			} else if u.lyricSynced {
 				st := strings.TrimSpace(u.lyricSource)
-				if st != "" {
-					st += "  ·  "
+				if st == "" {
+					st = "LRC"
+				} else if !strings.HasSuffix(st, "LRC") && !strings.HasSuffix(st, "TTML") {
+					st += "  ·  LRC"
 				}
-				u.text(R{area.x + 155, headY - 17, area.w - 236, 34}, st+"LRC", 12, sub, true, 2)
+				u.text(R{tabEnd, headY - 17, edge - tabEnd - 81, 34}, st, 12, sub, true, 2)
 			}
 			if u.lyricSynced {
 				u.button("lrcExport", R{edge - 74, headY - 20, 40, 40}, "download", "导出 LRC 歌词", 21, sub, u.exportLRC)
@@ -705,7 +708,11 @@ func (u *UI) lyricsPane(area R) {
 			}
 			pivot := f32.Pt(float32(u.p(row.x)), float32(u.p(row.y+row.h/2)))
 			s := op.Affine(f32.Affine2D{}.Scale(pivot, f32.Pt(float32(scale), float32(scale)))).Push(u.g.Ops)
-			u.rawTypeset(R{row.x, row.y, row.w - 8, row.h}, l.Text, v.size, col, true, 0, u.verseFace())
+			line := l.Text
+			if len(u.lines) == 1 && l.At < 0 && line == "纯音乐" {
+				line = tr(line)
+			}
+			u.rawTypeset(R{row.x, row.y, row.w - 8, row.h}, line, v.size, col, true, 0, u.verseFace())
 			s.Pop()
 		}
 	})

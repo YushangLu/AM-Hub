@@ -18,8 +18,8 @@ $OutputDir = Join-Path $Repo 'dist\release'
 $Bootstrap = Join-Path $Here 'bootstrap'
 $InnerIss = Join-Path $Here 'inner.iss'
 $Go = (Get-Command go -ErrorAction Stop).Source
-$ZipPath = Join-Path $OutputDir 'AM-Hub-Windows-x64-Portable-2026.12.21.zip'
-$Installer = Join-Path $OutputDir 'AM-Hub-Windows-x64-Offline-Setup-2026.12.21.exe'
+$ZipPath = Join-Path $OutputDir 'AM-Hub-Windows-x64-Portable-2026.12.21.1.zip'
+$Installer = Join-Path $OutputDir 'AM-Hub-Windows-x64-Offline-Setup-2026.12.21.1.exe'
 
 if (-not $Iscc) {
     $Iscc = @(

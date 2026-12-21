@@ -28,7 +28,7 @@ type resource struct {
 type attrs struct {
 	ShortName        string
 	EditorialNotes   struct{ Name string }
-	EditorialArtwork struct{ SubscriptionCover struct{ URL string } }
+	EditorialArtwork struct{ SubscriptionCover, StandardSquare, ArtistHero struct{ URL string } }
 	Link             struct{ Feature string }
 
 	CanEdit                                                    bool
@@ -122,11 +122,27 @@ func safeMedia(s string) string {
 }
 
 var imageFormat = strings.NewReplacer(
-	"%7Bw%7D", "640", "%7Bh%7D", "640", "%7Bf%7D", "jpg", "%7Bc%7D", "bb",
-	"%7bw%7d", "640", "%7bh%7d", "640", "%7bf%7d", "jpg", "%7bc%7d", "bb",
 	"{w}", "640", "{h}", "640", "{f}", "jpg", "{c}", "bb")
 
-func (a attrs) cover() string { return safeMedia(imageFormat.Replace(a.Artwork.URL)) }
+var encodedSlot = regexp.MustCompile(`%7[bB]([whfc])%7[dD]`)
+
+func ArtworkHost(u *url.URL) bool {
+	return u != nil && u.Scheme == "https" && u.User == nil && (u.Port() == "" || u.Port() == "443") && strings.HasSuffix(strings.ToLower(u.Hostname()), ".mzstatic.com")
+}
+
+func (a attrs) cover() string {
+	for _, raw := range []string{a.Artwork.URL, a.EditorialArtwork.StandardSquare.URL, a.EditorialArtwork.SubscriptionCover.URL, a.EditorialArtwork.ArtistHero.URL} {
+		if raw == "" {
+			continue
+		}
+		src := imageFormat.Replace(encodedSlot.ReplaceAllString(strings.TrimSpace(raw), "{$1}"))
+		u, err := url.Parse(src)
+		if err == nil && ArtworkHost(u) && !strings.ContainsAny(u.Path, "{}") {
+			return src
+		}
+	}
+	return ""
+}
 func (r resource) related() (resource, bool) {
 	items := r.Relationships["catalog"].Data
 	if len(items) == 0 {
@@ -149,7 +165,10 @@ func (r resource) card(country string) (model.Card, bool) {
 	a := r.Attributes
 	extra, _ := r.related()
 	if lib && kind == "artist" && extra.Type == "artists" {
-		return extra.card(country)
+		if card, ok := extra.card(country); ok {
+			card.Cover = first(card.Cover, a.cover())
+			return card, true
+		}
 	}
 	var info []string
 	if len(a.GenreNames) > 0 {

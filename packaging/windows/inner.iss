@@ -1,5 +1,5 @@
 #define MyAppName "AM Hub"
-#define MyVersion "2026.12.21"
+#define MyVersion "2026.12.21.1"
 #define MyAppExeName "AM Hub.exe"
 
 [Setup]
@@ -8,7 +8,7 @@ AppName={#MyAppName}
 AppVersion={#MyVersion}
 AppVerName=AM Hub Offline Full ({#MyVersion})
 AppPublisher=YushangLu
-VersionInfoVersion={#MyVersion}.0
+VersionInfoVersion={#MyVersion}
 VersionInfoDescription=AM Hub Windows x64 offline installer
 VersionInfoProductName=AM Hub
 VersionInfoProductVersion={#MyVersion}

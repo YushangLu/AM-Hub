@@ -93,7 +93,8 @@ func (u *UI) categoryTile(r R, t Card, tint C) {
 	tw := r.w * 57 / 100
 	fs := min(29, max(18, r.w/10))
 	units := 0.
-	for _, ch := range t.Title {
+	labelText := tr(t.Title)
+	for _, ch := range labelText {
 		if ch >= 'A' && ch <= 'Z' {
 			units += .72
 		} else if ch < 128 {
@@ -112,7 +113,7 @@ func (u *UI) categoryTile(r R, t Card, tint C) {
 		fs = max(13, r.w/15)
 		tw = r.w * 60 / 100
 	}
-	u.label(R{r.x + pad, r.y + pad/2, tw, r.h - pad}, t.Title, fs, ink, true, 3)
+	u.label(R{r.x + pad, r.y + pad/2, tw, r.h - pad}, labelText, fs, ink, true, 3)
 	if t.Kind == "external" {
 		u.icon(R{r.x + pad, r.y + r.h - 24, 15, 15}, "open", 14, alpha(ink, 172))
 	}
@@ -164,7 +165,7 @@ func (u *UI) magazine(v R, x, w int) {
 	}
 	featured, firstSong := -1, -1
 	for j, s := range p.Shelves {
-		if j == 0 && s.Title == "编辑精选" && len(s.Cards) > 0 {
+		if j == 0 && (s.Title == "编辑精选" || s.Title == "Editors’ Picks" || s.Title == "Editors' Picks") && len(s.Cards) > 0 {
 			featured = j
 		}
 		if firstSong < 0 && len(s.Songs) > 0 {
@@ -199,7 +200,7 @@ func (u *UI) magazine(v R, x, w int) {
 	u.scroll("main", v, &u.screen.Offset, total, func(start int) {
 		y := start + head
 		if p.Kind == "category" && y > v.y {
-			u.rawTypeset(R{x, start + 3, w - 155, head - 6}, p.Title, 32, fg, true, 1, displayText)
+			u.typeset(R{x, start + 3, w - 155, head - 6}, p.Title, 32, fg, true, 1, displayText)
 			u.pill("categoryIndex", R{x + w - 122, start + 23, 122, 35}, "search", "全部分类", false, u.browseCategories)
 		}
 		if featured >= 0 {
@@ -334,8 +335,7 @@ func (u *UI) chartOverview(v R, x, w int) {
 	if v.h < 480 {
 		head = 66
 	}
-	u.typeset(R{x, v.y + 3, 150, head - 4}, "排行榜", 32, fg, true, 1, displayText)
-	u.text(R{x + 112, v.y + 6, 60, head - 5}, strings.ToUpper(p.Region), 14, accent, true)
+	u.chartHeading(R{x, v.y + 3, w - 180, head - 4}, 32, p.Region, "")
 	u.pill("chartGenre", R{x + w - 166, v.y + (head-36)/2, 166, 36}, "options", first(s.GenreName, "全部类型"), false, u.chartGenres)
 	nav := R{x, v.y + head, w, 39}
 	u.resultsTabs(nav, groups)

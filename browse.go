@@ -110,11 +110,13 @@ func (u *UI) header(x, w int) {
 	var target int
 	for i, item := range []navitem{{"discover", "", "发现"}, {"charts", "", "榜单"}, {"library", "", "资料库"}, {"jobs", "", "下载"}} {
 		width := spacing
-		if locale.English() && i == 3 {
-			width += 20
-		}
 		if i == 2 {
 			width += 16
+		}
+		textWidth := u.labelWidth(tr(item.name), 15, bodyText)
+		width = max(width, textWidth+10)
+		if i == 3 {
+			width = max(width, textWidth+20)
 		}
 		r := R{left, y - 21, width, 42}
 		h := u.hot("nav:"+item.k, r, "")
@@ -137,7 +139,7 @@ func (u *UI) header(x, w int) {
 		if i == 3 {
 			for _, task := range u.db.Jobs {
 				if task.Status == "进行中" || task.Status == "排队中" {
-					u.box(R{r.x + r.w/2 + 20, y - 10, 6, 6}, 3, accent)
+					u.box(R{r.x + (r.w+textWidth)/2 + 3, y - 10, 6, 6}, 3, accent)
 					break
 				}
 			}

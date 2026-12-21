@@ -110,6 +110,9 @@ func (u *UI) playlistCover(primary string, meta *model.PlaylistArt) *art {
 		p.items[id] = x
 	}
 	x.seen = u.frame
+	if !x.failed.IsZero() {
+		u.later(x.failed.Add(time.Minute))
+	}
 	if x.done || x.cancel != nil {
 		return &x.art
 	}
@@ -161,6 +164,50 @@ func (u *UI) playlistCover(primary string, meta *model.PlaylistArt) *art {
 		})
 	}()
 	return &x.art
+}
+
+// A detail response may omit the image shown in the originating card.
+// Reuse the card and existing collection art, without any new catalog
+// lookups. Private playlists keep their session-bound resolver and cache.
+func (u *UI) detailCover(p Page) *art {
+	if p.PlaylistArt != nil {
+		return u.playlistCover(p.Cover, p.PlaylistArt)
+	}
+	primary := u.imgs.get(p.Cover)
+	if primary != nil && primary.pic.Size().X > 0 {
+		return primary
+	}
+	if src := u.screen.CardCover; src != "" && src != p.Cover {
+		if card := u.imgs.get(src); card != nil && card.failed.IsZero() {
+			return card
+		}
+	}
+	if primary != nil && primary.failed.IsZero() {
+		return primary
+	}
+	// Only try a few distinct covers, one at a time. Large playlists
+	// should never cause a burst of requests just to fill the header.
+	seen := map[string]bool{"": true, p.Cover: true, u.screen.CardCover: true}
+	try := func(src string) *art {
+		if !seen[src] && len(seen) < 7 {
+			seen[src] = true
+			if a := u.imgs.get(src); a != nil && a.failed.IsZero() {
+				return a
+			}
+		}
+		return nil
+	}
+	for _, album := range p.Albums[:min(8, len(p.Albums))] {
+		if a := try(album.Cover); a != nil {
+			return a
+		}
+	}
+	for _, song := range p.Songs[:min(16, len(p.Songs))] {
+		if a := try(song.Cover); a != nil {
+			return a
+		}
+	}
+	return primary
 }
 
 // Try Apple artwork before building a tile. Do not send library headers to

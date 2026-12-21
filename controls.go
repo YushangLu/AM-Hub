@@ -315,8 +315,14 @@ func (u *UI) actions() (string, []action) {
 			locale.Set(s)
 			u.types = nil
 			u.stage.flow = verseLayout{}
-			switch u.screen.Key {
-			case "discover", "category", "categories", "charts", "search", "shelf":
+			for _, stack := range [][]screen{u.history, u.future} {
+				for i := range stack {
+					if stack[i].canReload() {
+						stack[i].Loading = true
+					}
+				}
+			}
+			if u.screen.canReload() {
 				u.load("")
 			}
 		})
@@ -502,7 +508,8 @@ func (u *UI) jobsPage(v R, x, w, dy int) {
 		cy = v.y + 34
 	}
 	edge := x + w
-	u.text(R{x, cy - 25, 148, 50}, "下载", 30, fg, true)
+	heading := u.labelWidth(tr("下载"), 30, displayText)
+	u.text(R{x, cy - 25, heading, 50}, "下载", 30, fg, true)
 	state := "登录账户"
 	if u.sessionSaved {
 		state = "连接账户"
@@ -515,13 +522,14 @@ func (u *UI) jobsPage(v R, x, w, dy int) {
 		state = "服务已连接"
 		dot = rgb(0x07836c)
 	}
-	h := u.hot("engine", R{x + 74, cy - 17, 113, 36}, "播放与下载服务")
-	u.box(R{x + 87, cy - 3, 8, 8}, 4, dot)
+	badge := R{x + heading + 12, cy - 17, u.labelWidth(tr(state), 14, bodyText) + 30, 36}
+	h := u.hot("engine", badge, "播放与下载服务")
+	u.box(R{badge.x + 6, cy - 3, 8, 8}, 4, dot)
 	c := sub
 	if h.over {
 		c = accent
 	}
-	u.text(R{x + 103, cy - 17, 89, 36}, state, 14, c, false)
+	u.text(R{badge.x + 22, badge.y, badge.w - 22, badge.h}, state, 14, c, false)
 	if h.clicked {
 		u.intent = func() { u.pop("account") }
 	}
@@ -540,7 +548,7 @@ func (u *UI) jobsPage(v R, x, w, dy int) {
 		u.pill("goJobs", R{edge - 116, cy - 19, 116, 38}, "play", "继续下载", true, u.resumeJobs)
 		edge -= 126
 	}
-	if edge-x >= 360 {
+	if edge-152 >= badge.x+badge.w+8 {
 		u.qualityControl("jobQuality", R{edge - 152, cy - 18, 143, 36})
 	}
 	cy += 53

@@ -1,4 +1,4 @@
-AM Hub Windows x64 离线完整安装版（2026-12-21）
+AM Hub Windows x64 离线完整安装版（v2026.12.21.1）
 ==============================================
 
 一、这是 AM Hub
@@ -9,7 +9,7 @@ wrapper-lite/QEMU 运行组件随包提供，无需在目标电脑上另行安�
 
 二、安装
 
-1. 双击 AM-Hub-Windows-x64-Offline-Setup-2026.12.21.exe。
+1. 双击 AM-Hub-Windows-x64-Offline-Setup-2026.12.21.1.exe。
    不需要运行 CMD、PowerShell 或任何额外脚本。
 2. 安装程序默认请求管理员权限。Windows 弹出“是否允许此应用对你的设备
    进行更改”时选择“是”。这一步用于安装到 Program Files，并写入所有
@@ -62,8 +62,8 @@ wrapper-lite/QEMU 运行组件随包提供，无需在目标电脑上另行安�
 
 在 PowerShell 中进入保存发布文件的目录运行：
 
-  Get-FileHash .\AM-Hub-Windows-x64-Offline-Setup-2026.12.21.exe -Algorithm SHA256
-  Get-FileHash .\AM-Hub-Windows-x64-Portable-2026.12.21.zip -Algorithm SHA256
+  Get-FileHash .\AM-Hub-Windows-x64-Offline-Setup-2026.12.21.1.exe -Algorithm SHA256
+  Get-FileHash .\AM-Hub-Windows-x64-Portable-2026.12.21.1.zip -Algorithm SHA256
 
 结果应与 SHA256SUMS.txt 中对应行一致。便携版 ZIP 解压后直接运行
 AM Hub\AM Hub.exe，不写入 Program Files、开始菜单或卸载登记。

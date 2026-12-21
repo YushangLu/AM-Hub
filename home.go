@@ -242,7 +242,7 @@ func (u *UI) homeTitle(r R, title, tab string) {
 	if u.W < 960 {
 		size = 20
 	}
-	tw := size * len([]rune(title))
+	tw := min(r.w-36, u.labelWidth(tr(title), size, displayText))
 	h := u.hot("chartJump"+tab, R{r.x, r.y, tw + 36, r.h}, "")
 	c := fg
 	dx := 0
@@ -250,7 +250,7 @@ func (u *UI) homeTitle(r R, title, tab string) {
 		c = accent
 		dx = int(4 * u.anim(h.enter, 165))
 	}
-	u.typeset(r, title, size, c, true, 1, displayText)
+	u.typeset(R{r.x, r.y, tw, r.h}, title, size, c, true, 1, displayText)
 	u.icon(R{r.x + tw + 4 + dx, r.y + 1, 24, r.h}, "right", 22, c)
 	if h.clicked {
 		u.intent = func() {
@@ -518,7 +518,7 @@ func (u *UI) printPoster(r R, t Card, index int, active bool) {
 	u.rawTypeset(headline, title, size, col, true, lines, displayText)
 	subline := first(t.Artist, t.Detail)
 	if subline != title {
-		u.text(R{x, r.y + h*53/100, leftW, 25}, subline, min(16, max(13, h/21)), pale, false)
+		u.mediaText(R{x, r.y + h*53/100, leftW, 25}, subline, min(16, max(13, h/21)), pale, false)
 	}
 	bh := min(42, max(35, h/8))
 	btn := R{x, r.y + h*68/100, 100, bh}

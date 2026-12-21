@@ -438,8 +438,9 @@ func (u *UI) queueSheet() {
 	u.hot("qBackground", R{xx, 0, width, u.H - transportH}, "")
 	u.gradient(R{xx - 19, 0, 19, u.H - transportH}, 0, alpha(fg, 0), alpha(fg, 20), false)
 	u.box(R{xx, 0, width, u.H - transportH}, 0, side)
-	u.text(R{xx + 26, 20, 110, 38}, "播放队列", 23, fg, true)
-	u.text(R{xx + 134, 23, 102, 34}, fmt.Sprintf("%d 首", len(u.db.Queue)), 14, dim, false)
+	titleW := u.labelWidth(tr("播放队列"), 23, displayText)
+	u.text(R{xx + 26, 20, titleW, 38}, "播放队列", 23, fg, true)
+	u.text(R{xx + 40 + titleW, 23, width - titleW - 144, 34}, fmt.Sprintf("%d 首", len(u.db.Queue)), 14, dim, false)
 	if len(u.db.Queue) > 0 {
 		u.button("qClear", R{xx + width - 99, 19, 38, 38}, "removeall", "清空队列", 20, sub, u.clearQueue)
 	}

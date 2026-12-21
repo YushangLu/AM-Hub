@@ -53,6 +53,8 @@ var templates = sync.OnceValue(func() []prompt {
 				switch args[i] {
 				case "%d":
 					pat += "([0-9]+)"
+				case "%g", "%+.1f", "%.0f":
+					pat += "([+-]?[0-9]+(?:[.][0-9]+)?)"
 				default:
 					pat += "(.*?)"
 				}
@@ -89,6 +91,19 @@ func Text(s string) string {
 	if strings.IndexFunc(s, func(r rune) bool { return r >= 0x3400 && r <= 0x9fff }) < 0 {
 		return s
 	}
+	// A stored download summary contains another formatted status, unlike
+	// song names and paths, which must be substituted verbatim.
+	if strings.HasPrefix(s, "已保存 ") {
+		if count, detail, ok := strings.Cut(s, " · "); ok {
+			return Text(count) + " · " + Text(detail)
+		}
+	}
+	if count, reason, ok := strings.Cut(s, " 首，其余未完成。"); ok && strings.HasPrefix(count, "已提交 ") {
+		return strings.TrimPrefix(count, "已提交 ") + " submitted. Remaining items failed. " + Text(reason)
+	}
+	if strings.HasPrefix(s, "资料库连接失败，") {
+		return english["资料库连接失败，"] + Text(strings.TrimPrefix(s, "资料库连接失败，"))
+	}
 	for _, p := range templates() {
 		if p.re.MatchString(s) {
 			return p.re.ReplaceAllString(s, p.format)
@@ -104,5 +119,10 @@ func Text(s string) string {
 		}
 		return strings.Join(pieces, " · ")
 	}
-	return parts().Replace(s)
+	translated := parts().Replace(s)
+	// Avoid returning hybrid words for unknown storefront copy.
+	if strings.IndexFunc(translated, func(r rune) bool { return r >= 0x3400 && r <= 0x9fff }) >= 0 {
+		return s
+	}
+	return translated
 }

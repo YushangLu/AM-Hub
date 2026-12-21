@@ -201,7 +201,7 @@ func (u *UI) resultsHeader(r R, tracks []T, filterable bool) {
 	s := &u.screen
 	heading := tr(title(s.Key))
 	if s.Key == "shelf" {
-		heading = s.Data.Title
+		heading = tr(s.Data.Title)
 	}
 	if s.Key == "search" {
 		heading = s.Query
@@ -232,7 +232,11 @@ func (u *UI) resultsHeader(r R, tracks []T, filterable bool) {
 			u.shuffleList(R{edge, cy - 18, width, 36}, tracks)
 		}
 	}
-	if s.Tab == "songs" && len(tracks) > 0 && (!filterable || r.w > 940) && edge-x > 465 {
+	reserve := 465
+	if s.Key == "charts" && s.GenreName != "" {
+		reserve = max(reserve, u.labelWidth(tr("排行榜"), size, displayText)+u.labelWidth(tr(s.GenreName), 14, bodyText)+330)
+	}
+	if s.Tab == "songs" && len(tracks) > 0 && (!filterable || r.w > 940) && edge-x > reserve {
 		edge -= 154
 		u.qualityControl("quality", R{edge, cy - 18, 143, 36})
 	}
@@ -250,17 +254,26 @@ func (u *UI) resultsHeader(r R, tracks []T, filterable bool) {
 		u.pill("retry", R{edge, cy - 18, 126, 36}, "reload", "补载分类", false, func() { u.navigate("refresh", "") })
 	}
 	if s.Key == "charts" && s.Data.Region != "" {
-		u.text(R{x + size*3 + 15, cy - 13, 68, 30}, strings.ToUpper(s.Data.Region), 14, accent, true)
-		heading = tr("排行榜")
 		if s.Data.Kind == "charts" || s.Query != "" {
-			if s.GenreName != "" {
-				u.text(R{x + size*3 + 60, cy - 15, edge - x - size*3 - 165, 30}, s.GenreName, 14, sub, true)
-			}
-			edge -= 92
-			u.pill("chartHome", R{edge, cy - 17, 86, 34}, "left", "总览", false, func() { u.selectChart("overview") })
+			width := max(86, u.labelWidth(tr("总览"), 13, bodyText)+44)
+			edge -= width + 8
+			u.pill("chartHome", R{edge, cy - 17, width, 34}, "left", "总览", false, func() { u.selectChart("overview") })
 		}
+		u.chartHeading(R{x, cy - 25, edge - x - 12, 50}, size, s.Data.Region, s.GenreName)
+		return
 	}
 	u.mediaText(R{x, cy - 25, edge - x - 12, 50}, heading, size, fg, true)
+}
+
+func (u *UI) chartHeading(r R, size int, region, genre string) {
+	tw := u.labelWidth(tr("排行榜"), size, displayText)
+	region = strings.ToUpper(region)
+	rw := u.labelWidth(region, 14, bodyText)
+	u.typeset(R{r.x, r.y, tw, r.h}, "排行榜", size, fg, true, 1, displayText)
+	left := r.x + tw + 14
+	u.text(R{left, r.y + 2, rw, r.h}, region, 14, accent, true)
+	left += rw + 14
+	u.text(R{left, r.y + 2, r.x + r.w - left, r.h}, genre, 14, sub, true)
 }
 
 func (u *UI) resultsTabs(r R, groups []resultGroup) {
@@ -317,7 +330,7 @@ func (u *UI) detailHeader(r R, p Page) {
 		rad = cover.w / 2
 	}
 	tint := accent
-	picture := u.playlistCover(p.Cover, p.PlaylistArt)
+	picture := u.detailCover(p)
 	if picture != nil && picture.tone.A > 0 {
 		tint = picture.tone
 	}
@@ -351,7 +364,7 @@ func (u *UI) detailHeader(r R, p Page) {
 	titleSize := min(36, max(23, cover.h/5))
 	u.mediaText(R{left, top + 18, avail, titleSize + 11}, p.Title, titleSize, fg, true)
 	if p.Subtitle != kind {
-		u.mediaText(R{left, top + titleSize + 30, avail, 21}, p.Subtitle, 14, sub, false)
+		u.mediaText(R{left, top + titleSize + 30, avail, 21}, detailSubtitle(p.Subtitle), 14, sub, false)
 	}
 	y := top + cover.h - 36
 	pos := left
@@ -391,6 +404,19 @@ func (u *UI) detailHeader(r R, p Page) {
 	if u.panel.hasQuality {
 		u.qualityControl("albumQuality", R{left + avail - 143, y, 143, 36})
 	}
+}
+
+// Only localize the status appended by the catalog, never a curator's
+// or artist's own name.
+func detailSubtitle(s string) string {
+	const partial = "部分分类未加载，请稍后重试"
+	if strings.HasSuffix(s, partial) {
+		return strings.TrimSuffix(s, partial) + tr(partial)
+	}
+	if i := strings.LastIndex(s, "收录 "); i >= 0 && strings.HasSuffix(s, " 首") {
+		return s[:i] + tr(s[i:])
+	}
+	return s
 }
 
 func (u *UI) emptyResults(r R, term string) {

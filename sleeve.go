@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"gioui.org/op/paint"
+	"github.com/YushangLu/AM-Hub/internal/catalog"
 	"github.com/YushangLu/AM-Hub/internal/player"
 	"golang.org/x/image/draw"
 	"image"
@@ -30,6 +31,7 @@ type sleeveDetail struct {
 	serial   uint64
 	cancel   context.CancelFunc
 	ready    time.Time
+	retryAt  time.Time
 	original image.Image
 	display  paint.ImageOp
 	lensAt   time.Time
@@ -37,26 +39,26 @@ type sleeveDetail struct {
 	tiles    map[image.Point]paint.ImageOp
 }
 
-var sizeTail = regexp.MustCompile(`(?i)/[0-9]+x[0-9]+([a-zA-Z0-9_-]*\.(?:jpeg|jpg|png|webp))$`)
+// Editorial artwork can have compound suffixes such as SC.DN02.jpg.
+var sizeTail = regexp.MustCompile(`(?i)/[0-9]+x[0-9]+([a-zA-Z0-9_.-]*\.(?:jpeg|jpg|png|webp|avif))$`)
 
-func artHost(v *url.URL) bool {
-	return v != nil && v.Scheme == "https" && v.User == nil && strings.HasSuffix(strings.ToLower(v.Hostname()), ".mzstatic.com") && (v.Port() == "" || v.Port() == "443")
-}
-
-func sleeveSources(t T) []string {
+// Replace only the final size segment. Preserve escaped path components
+// (including %2F) and the storefront/language query exactly.
+func artworkVariants(t T, hd bool) []string {
 	v, err := url.Parse(t.Cover)
-	if err != nil || !artHost(v) {
+	if err != nil || !catalog.ArtworkHost(v) {
 		return nil
 	}
-	tail := sizeTail.FindStringSubmatch(v.Path)
+	path := v.EscapedPath()
+	tail := sizeTail.FindStringSubmatch(path)
 	if len(tail) == 0 {
 		return []string{t.Cover}
 	}
-	path := strings.TrimSuffix(v.Path, tail[0]) + "/"
+	base := strings.TrimSuffix(path, tail[0]) + "/"
 	var out []string
 	add := func(name string) {
-		v.Path = path + name
-		v.RawPath = ""
+		v.RawPath = base + name
+		v.Path, _ = url.PathUnescape(v.RawPath)
 		val := v.String()
 		for _, s := range out {
 			if s == val {
@@ -65,22 +67,27 @@ func sleeveSources(t T) []string {
 		}
 		out = append(out, val)
 	}
+	if !hd {
+		add(tail[0][1:])
+		add("512x512" + tail[1])
+		add("400x400bb.jpg")
+		return out
+	}
 	w, h := t.ArtWidth, t.ArtHeight
 	if w > 0 && h > 0 && w <= 12000 && h <= 12000 && int64(w)*int64(h) <= maxCoverPixels {
 		add(fmt.Sprintf("%dx%d%s", w, h, tail[1]))
-		add("0x0ss.jpg")
-	} else {
-		// Older saved queues predate artwork dimensions. Request the native
-		// CDN rendition before trying progressively smaller square variants.
-		add("0x0ss.jpg")
 	}
+	add("0x0ss.jpg")
 	for _, n := range []int{3000, 2000, 1200} {
 		if min(w, h) <= 0 || n < max(w, h) {
 			add(fmt.Sprintf("%dx%d%s", n, n, tail[1]))
 		}
 	}
+	add("1200x1200bb.jpg")
 	return out
 }
+
+func sleeveSources(t T) []string { return artworkVariants(t, true) }
 
 func decodeOriginal(ctx context.Context, b []byte) image.Image {
 	if ctx.Err() != nil || len(b) == 0 || len(b) > maxCoverBytes {
@@ -98,7 +105,7 @@ func decodeOriginal(ctx context.Context, b []byte) image.Image {
 }
 
 var sleeveHTTP = &http.Client{Timeout: 9 * time.Second, CheckRedirect: func(r *http.Request, hops []*http.Request) error {
-	if len(hops) >= 4 || !artHost(r.URL) {
+	if len(hops) >= 4 || !catalog.ArtworkHost(r.URL) {
 		return http.ErrUseLastResponse
 	}
 	return nil
@@ -127,6 +134,9 @@ func fetchSleeve(ctx context.Context, dir string, t T) image.Image {
 		}
 		if res.StatusCode != http.StatusOK || res.ContentLength > maxCoverBytes {
 			res.Body.Close()
+			if res.StatusCode == http.StatusTooManyRequests {
+				break
+			}
 			continue
 		}
 		b, e := io.ReadAll(io.LimitReader(res.Body, maxCoverBytes+1))
@@ -213,7 +223,13 @@ func (u *UI) syncSleeve() {
 	}
 	key := ident(t) + "\x00" + t.Cover + "\x00" + t.Path
 	if key == u.detail.key {
-		return
+		if u.detail.retryAt.IsZero() {
+			return
+		}
+		if u.g.Now.Before(u.detail.retryAt) {
+			u.later(u.detail.retryAt)
+			return
+		}
 	}
 	u.dropSleeve()
 	ctx, cancel := context.WithTimeout(u.ctx, 22*time.Second)
@@ -234,6 +250,13 @@ func (u *UI) syncSleeve() {
 		}
 		im := fetchSleeve(ctx, dir, t)
 		if im == nil || ctx.Err() != nil {
+			if u.ctx.Err() == nil && len(sleeveSources(t)) > 0 {
+				u.post(func() {
+					if u.detail.serial == serial {
+						u.detail.retryAt = time.Now().Add(time.Minute)
+					}
+				})
+			}
 			return
 		}
 		pic := displaySleeve(im, pixels)

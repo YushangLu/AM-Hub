@@ -253,8 +253,10 @@ func (u *UI) modal() {
 			u.box(R{x + 29, 70, 7, 7}, 4, dot)
 			inset = 45
 		}
-		u.text(R{x + inset, 61, width - inset - 28, 24}, caption, 13, sub, false)
-		top = 104
+		avail := width - inset - 28
+		lines := min(3, 1+u.labelWidth(tr(caption), 13, bodyText)/avail)
+		u.label(R{x + inset, 61, avail, 24 + 20*(lines-1)}, caption, 13, sub, false, lines)
+		top = 104 + 20*(lines-1)
 	}
 	u.line(x+28, top, x+width-28, top, hair)
 	if kind == "inspect" && u.inspect.done < len(u.inspect.rows) {
@@ -313,7 +315,10 @@ func (u *UI) contextPanel(title string, actions []action) {
 			u.likeBtn("menu-like", R{r.x + r.w - 48, r.y + 17, 36, 36}, t)
 		}
 	} else {
-		u.text(R{r.x + 19, r.y + 6, r.w - 70, 40}, title, 15, fg, true)
+		if u.drawer != "detail" {
+			title = tr(title)
+		}
+		u.mediaText(R{r.x + 19, r.y + 6, r.w - 70, 40}, title, 15, fg, true)
 		u.button("x", R{r.x + r.w - 46, r.y + 8, 34, 34}, "close", "关闭", 17, sub, u.closePop)
 	}
 	u.line(r.x+15, r.y+header, r.x+r.w-15, r.y+header, hair)
@@ -351,7 +356,7 @@ func (u *UI) prompt() {
 		u.box(ok, 20, base)
 		u.text(ok, submit, 13, dim, true, 1)
 	} else if !edit && (strings.HasPrefix(title, "清") || strings.HasPrefix(title, "停止") || strings.HasPrefix(title, "移除") || strings.HasPrefix(title, "断开") || strings.HasPrefix(title, "退出")) {
-		hit := u.hot("yes", ok, "确认"+title)
+		hit := u.hot("yes", ok, "确认")
 		c := red
 		if hit.over {
 			c = mix(c, fg, .14)
@@ -556,7 +561,7 @@ func (u *UI) panelRow(id string, row R, a action) {
 		return
 	}
 	if kind == "inspect" && a.detail != "" {
-		u.text(R{x, row.y + 2, end - x, 23}, a.title, 14, fg, true)
+		u.mediaText(R{x, row.y + 2, end - x, 23}, a.title, 14, fg, true)
 		u.label(R{x, row.y + 25, end - x, row.h - 31}, a.detail, 12, sub, false, 2)
 		return
 	}
@@ -566,11 +571,19 @@ func (u *UI) panelRow(id string, row R, a action) {
 		return
 	}
 	if a.fn == nil && a.detail == "" && !compact {
-		u.label(R{x, row.y + 3, end - x, row.h - 6}, a.title, 13, color, false, max(1, row.h/18))
+		label := a.title
+		if kind != "job" || a.icon != "music" && a.icon != "artist" && a.icon != "disc" {
+			label = tr(label)
+		}
+		u.rawTypeset(R{x, row.y + 3, end - x, row.h - 6}, label, 13, color, false, max(1, row.h/18), bodyText)
 		return
 	}
 	if !toggle && a.detail != "" {
-		dw := min((end-x)/2, u.labelWidth(tr(a.detail), 12, bodyText)+7)
+		detail := a.detail
+		if kind != "track" || a.icon != "disc" {
+			detail = tr(detail)
+		}
+		dw := min((end-x)/2, u.labelWidth(detail, 12, bodyText)+7)
 		if option {
 			dw = (end - x) / 2
 		}
@@ -578,7 +591,7 @@ func (u *UI) panelRow(id string, row R, a action) {
 		if checked {
 			c = accent
 		}
-		u.text(R{end - dw, row.y, dw, row.h}, a.detail, 12, c, false, 2)
+		u.mediaText(R{end - dw, row.y, dw, row.h}, detail, 12, c, false, 2)
 		end -= dw + 8
 	}
 	sz := 14

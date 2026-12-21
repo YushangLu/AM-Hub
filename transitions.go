@@ -134,6 +134,9 @@ func (u *UI) openCard(t Card) {
 	}
 	u.visual.preview = t
 	u.navigate("search", t.URL)
+	if t.PlaylistArt == nil {
+		u.screen.CardCover = t.Cover
+	}
 }
 
 func (u *UI) placeholder(v R, x, w int) {
