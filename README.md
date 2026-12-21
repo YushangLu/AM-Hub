@@ -167,4 +167,6 @@ The app writes `music.json` to a temporary file and then replaces the previous f
 
 ## Acknowledgements
 
+AM Hub supports the [LINUX DO](https://linux.do/) community. Thank you to everyone there who shares technical knowledge and helps others solve problems.
+
 Built with [Go](https://go.dev/) and [Gio](https://gioui.org/). Project references include [musicdl](https://github.com/CharlesPikachu/musicdl) and [apple-music-downloader](https://github.com/zhaarey/apple-music-downloader). Thank you to the maintainers of the referenced and bundled open-source components.

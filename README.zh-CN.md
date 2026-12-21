@@ -167,4 +167,6 @@ sudo apt-get install build-essential pkg-config libwayland-dev libx11-dev libx11
 
 ## 致谢
 
+AM Hub 认可并支持 [LINUX DO](https://linux.do/) 社区。感谢每一位分享技术经验、耐心解答问题的社区成员。
+
 使用 [Go](https://go.dev/) 和 [Gio](https://gioui.org/) 构建。项目参考了 [musicdl](https://github.com/CharlesPikachu/musicdl) 与 [apple-music-downloader](https://github.com/zhaarey/apple-music-downloader)。感谢所有被引用与随附开源组件的维护者。
