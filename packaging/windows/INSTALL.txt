@@ -1,0 +1,69 @@
+AM Hub Windows x64 离线完整安装版（2026-12-21）
+==============================================
+
+一、这是 AM Hub
+
+本安装包安装的是 AM Hub 原生桌面音乐播放器，不是 MusicDL。
+客户端和随包的 AMDL 均由本仓库源码构建；FFmpeg/FFprobe 与
+wrapper-lite/QEMU 运行组件随包提供，无需在目标电脑上另行安装。
+
+二、安装
+
+1. 双击 AM-Hub-Windows-x64-Offline-Setup-2026.12.21.exe。
+   不需要运行 CMD、PowerShell 或任何额外脚本。
+2. 安装程序默认请求管理员权限。Windows 弹出“是否允许此应用对你的设备
+   进行更改”时选择“是”。这一步用于安装到 Program Files，并写入所有
+   用户开始菜单和“应用和功能”中的卸载登记。
+3. 默认安装到 C:\Program Files\AM Hub，也可以自行选择其他目录。
+4. 可选择创建桌面快捷方式；开始菜单会创建 AM Hub 快捷方式。
+5. 安装完成后点击“完成”即可启动 AM Hub。日常运行不需要每次使用管理员。
+
+安装器会自行准备可写的临时目录，不依赖当前账户的系统 TEMP 是否可写。
+安装包没有商业代码签名证书，SmartScreen 可能提示“已保护你的电脑”；
+请先用 SHA256SUMS.txt 核对文件哈希，再选择“更多信息 → 仍要运行”。
+
+系统要求：Windows 10 或 Windows 11，64 位 x64。
+安装后约占 650 MB；下载的歌曲、封面和歌词缓存另计。
+
+三、已包含的运行组件
+
+  * AM Hub.exe：由当前 AM Hub 源码构建的原生客户端。
+  * tools\amdl.exe：由 amdl/ 源码构建的配套播放与下载引擎。
+  * tools\wrapper-lite\：本机登录、云端资料库、播放和下载配套服务，
+    包含 QEMU 虚拟机、guest 镜像和运行库。
+  * tools\ffmpeg.exe、tools\ffprobe.exe：完整 FFmpeg 7.1 静态构建，
+    用于音频解码、PCM 输出、封面提取、媒体校验和转码。
+  * README.md、README.zh-CN.md、THIRD-PARTY.txt、licenses\：
+    使用说明、第三方声明和许可证材料。
+
+不需要另外安装 Go、Python、Node.js、WebView、FFmpeg、AMDL 或 QEMU。
+
+四、使用和隐私
+
+* 本地音乐、公开曲库浏览、在线试听、歌词、队列和 AutoMix 可使用，但
+  公开曲库与歌词匹配需要联网。
+* 在线整曲播放、下载、云端资料库和会话恢复仍需要有效的 Apple Music
+  订阅、地区和可用的本机服务登录。这些是服务和账户前提，不是缺少的
+  安装依赖。
+* 首次需要连接时，在程序内打开“Apple Music 账户”，按界面提示登录。
+  请只从可信来源安装本包，并只下载和保存你有权访问的内容。
+* 本安装包未绑定账号，不包含任何个人令牌、会话、播放记录或下载文件。
+* 用户配置保存在 %APPDATA%\AM Hub；若电脑已有同项目旧配置，程序可能
+  沿用 %APPDATA%\MusicDL。可用 AMHUB_HOME 指定独立配置目录。
+* 默认下载目录可在 AM Hub 设置中查看和更改，卸载不会删除已下载歌曲。
+
+五、卸载
+
+在“设置 → 应用 → 已安装的应用”中选择 AM Hub 卸载，也可使用开始菜单中
+的卸载快捷方式。卸载需要管理员权限，会移除程序目录和安装的快捷方式，
+保留用户配置与已下载的音乐。
+
+六、完整性校验（可选）
+
+在 PowerShell 中进入保存发布文件的目录运行：
+
+  Get-FileHash .\AM-Hub-Windows-x64-Offline-Setup-2026.12.21.exe -Algorithm SHA256
+  Get-FileHash .\AM-Hub-Windows-x64-Portable-2026.12.21.zip -Algorithm SHA256
+
+结果应与 SHA256SUMS.txt 中对应行一致。便携版 ZIP 解压后直接运行
+AM Hub\AM Hub.exe，不写入 Program Files、开始菜单或卸载登记。

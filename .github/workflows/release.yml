@@ -1,0 +1,153 @@
+name: Build and publish Windows release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  windows-offline:
+    name: Build AM Hub Windows x64 offline package
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WRAPPER_DEPS_ASSET_ID: "914658759"
+      WRAPPER_DEPS_SHA256: "8f7a73557a21f037310d5d01a83803e683019b822ca2e7011a3c73178a7cb6de"
+      FFMPEG_SOURCE_SHA256: "40973d44970dbc83ef302b0609f2e74982be2d85916dd2ee7472d30678a7abe6"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            amdl/go.sum
+
+      - name: Install Inno Setup and FFmpeg 7.1
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed: $LASTEXITCODE" }
+          choco install ffmpeg-full --version=7.1.0 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg installation failed: $LASTEXITCODE" }
+
+      - name: Install Go resource generator
+        shell: pwsh
+        run: |
+          go install github.com/akavel/rsrc@v0.10.2
+          if ($LASTEXITCODE -ne 0) { throw "rsrc installation failed: $LASTEXITCODE" }
+          $rsrc = Join-Path (go env GOPATH) "bin\rsrc.exe"
+          if (-not (Test-Path -LiteralPath $rsrc -PathType Leaf)) { throw "rsrc.exe was not installed" }
+          "RSRC_PATH=$rsrc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Fetch pinned wrapper-lite runtime dependency
+        shell: pwsh
+        run: |
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = "application/octet-stream"
+            "X-GitHub-Api-Version" = "2022-11-28"
+          }
+          $zip = Join-Path $env:RUNNER_TEMP "amhub-wrapper-deps.zip"
+          $url = "https://api.github.com/repos/${{ github.repository }}/releases/assets/$env:WRAPPER_DEPS_ASSET_ID"
+          Invoke-WebRequest -Uri $url -Headers $headers -OutFile $zip
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:WRAPPER_DEPS_SHA256) { throw "Runtime dependency checksum mismatch: $hash" }
+          $dest = Join-Path $env:RUNNER_TEMP "amhub-wrapper-deps"
+          if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
+          $wrapper = Join-Path $dest "wrapper-lite"
+          foreach ($name in @("guest-init.sh", "qemu\lite-initramfs.cpio.gz", "qemu\bin\qemu-system-x86_64.exe")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $wrapper $name) -PathType Leaf)) { throw "Runtime dependency is incomplete: $name" }
+          }
+          "WRAPPER_DIR=$wrapper" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Fetch FFmpeg corresponding source
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:GITHUB_WORKSPACE ".build\release\ffmpeg-7.1.tar.xz"
+          New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
+          Invoke-WebRequest -Uri "https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz" -OutFile $dest
+          $hash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:FFMPEG_SOURCE_SHA256) { throw "FFmpeg source checksum mismatch: $hash" }
+
+      - name: Build client, AMDL, installer and portable archive
+        shell: pwsh
+        run: |
+          $ffmpegHome = "C:\ProgramData\chocolatey\lib\ffmpeg-full\tools\ffmpeg"
+          $sourceArchive = Join-Path $env:GITHUB_WORKSPACE ".build\release\ffmpeg-7.1.tar.xz"
+          & .\packaging\windows\build.ps1 `
+            -WrapperDir $env:WRAPPER_DIR `
+            -FfmpegHome $ffmpegHome `
+            -FfmpegSourceArchive $sourceArchive `
+            -Rsrc $env:RSRC_PATH
+          if ($LASTEXITCODE -ne 0) { throw "Release build failed: $LASTEXITCODE" }
+
+      - name: Inspect and sanity-check release artifacts
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem -LiteralPath "dist\release" -Filter "*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "Installer was not built" }
+          $mt = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter mt.exe -Recurse |
+            Where-Object { $_.FullName -match "\\x64\\mt\.exe$" } |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $mt) { throw "Windows SDK mt.exe was not found" }
+          $manifest = Join-Path $env:RUNNER_TEMP "amhub-installer.manifest"
+          & $mt.FullName "-inputresource:$($setup.FullName);#1" "-out:$manifest"
+          if ($LASTEXITCODE -ne 0) { throw "Could not read the installer manifest" }
+          if (-not (Select-String -LiteralPath $manifest -Pattern 'level="requireAdministrator"' -Quiet)) {
+            throw "Installer is missing requireAdministrator"
+          }
+          & 7z t (Join-Path "dist\release" "AM-Hub-Windows-x64-Portable-2026.12.21.zip") | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "Portable archive integrity test failed" }
+          Get-Content -LiteralPath "dist\release\SHA256SUMS.txt"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AM-Hub-Windows-x64-2026.12.21
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/release/AM-Hub-Windows-x64-Offline-Setup-2026.12.21.exe
+            dist/release/AM-Hub-Windows-x64-Portable-2026.12.21.zip
+            dist/release/SHA256SUMS.txt
+            dist/release/INSTALL.txt
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $title = "AM Hub " + $tag.TrimStart("v")
+          $notes = "packaging\windows\RELEASE_NOTES.md"
+          $files = @(
+            "dist\release\AM-Hub-Windows-x64-Offline-Setup-2026.12.21.exe",
+            "dist\release\AM-Hub-Windows-x64-Portable-2026.12.21.zip",
+            "dist\release\SHA256SUMS.txt",
+            "dist\release\INSTALL.txt"
+          )
+          foreach ($file in $files) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Release file is missing: $file" }
+          }
+          & gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          if ($exists) {
+            & gh release upload $tag @files --repo $env:GITHUB_REPOSITORY --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Could not update existing release" }
+            & gh release edit $tag --repo $env:GITHUB_REPOSITORY --title $title --notes-file $notes
+            if ($LASTEXITCODE -ne 0) { throw "Could not update release notes" }
+          } else {
+            & gh release create $tag @files --repo $env:GITHUB_REPOSITORY --title $title --notes-file $notes --verify-tag
+            if ($LASTEXITCODE -ne 0) { throw "Could not create GitHub release" }
+          }

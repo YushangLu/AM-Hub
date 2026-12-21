@@ -22,5 +22,10 @@ music.json
 /AM Hub.exe
 /AM-Hub-*.zip
 /AM-Hub-*.tar.gz
+/.build/
+/dist/
+/packaging/windows/bootstrap/assets/*.exe
+/packaging/windows/bootstrap/resource_windows_*.syso
+!amdl/.env.example
 .DS_Store
 Thumbs.db

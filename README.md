@@ -6,6 +6,15 @@ AM Hub is a native desktop music player written in Go with a [Gio](https://gioui
 
 ![AM Hub Tide full-screen player with synced lyrics](docs/images/tide.png)
 
+## Download
+
+Windows x64 builds are published on the repository's [Releases page](https://github.com/YushangLu/AM-Hub/releases/latest):
+
+- **Offline installer** — requests administrator approval, installs under `Program Files\AM Hub`, creates shortcuts and registers an uninstaller.
+- **Portable ZIP** — extract and run `AM Hub\AM Hub.exe` without installing.
+
+Both assets are rebuilt from source by GitHub Actions and include the client, AMDL, the pinned wrapper-lite/QEMU runtime, and FFmpeg/FFprobe. The installer is unsigned; verify the attached `SHA256SUMS.txt`.
+
 ## Highlights
 
 - **Native and responsive:** Go and Gio handle windows, drawing, typography, pointer input and animation directly. Windows audio uses WASAPI; other platforms use Oto.
@@ -48,9 +57,7 @@ AM Hub is a native desktop music player written in Go with a [Gio](https://gioui
 
 ## Running AM Hub
 
-This repository contains **source code only**. Release executables, downloaded music and bundled third-party tools are not committed.
-
-For a packaged Windows build, run the supplied AM Hub installer or portable archive. A full offline package includes the client and the external tools listed below. To run a build directly from source, see [Build from source](#build-from-source).
+Release executables, downloaded music and bundled third-party binaries are not committed to Git. Use the [Releases page](https://github.com/YushangLu/AM-Hub/releases/latest) for packaged Windows builds, or follow [Build from source](#build-from-source) to compile the client yourself. A full offline package includes the client and the external tools listed below.
 
 AM Hub is a client application. Local music, public catalog browsing and available previews work without an account. **Signing in to a cloud library, streaming full tracks and downloading content depend on a separately supplied, compatible local service and the permissions of your Apple Music account.** No subscription, account credentials or DRM components are included in this repository.
 
@@ -62,7 +69,7 @@ AM Hub is a client application. Local music, public catalog browsing and availab
 | [Gio](https://gioui.org/) 0.8.0 | Window, UI, text, input | Vendored through Go modules; no browser runtime. |
 | [Oto](https://github.com/ebitengine/oto) 3.3.3 | Cross-platform audio output | Windows uses WASAPI directly, with Oto as a fallback. |
 | FFmpeg and FFprobe | Audio decoding, PCM output, probing, artwork, conversion | Put both in a sibling `tools` directory or on `PATH`. |
-| AMDL (`amdl`) | Authorized full-track streaming and downloads | Companion executable; place under `tools` or set `AMHUB_TOOLS`. |
+| AMDL (`amdl`) | Authorized full-track streaming and downloads | Built from the included [`amdl/`](amdl/) Go source; place the executable under `tools` or set `AMHUB_TOOLS`. |
 | wrapper-lite / QEMU | Local Apple Music account, licensing and playlist service | Required by the optional full-track, cloud-library and download features. Use only a trusted compatible build. |
 | LRCLIB | Public lyric matching | Network service used only when online lyrics are enabled and no local lyrics are available. |
 
@@ -122,11 +129,20 @@ Optional tests that need a real audio device, network access or private services
 │   └── appicon/                        Application icon writer
 ├── cmd/library/                        Linux guest library bridge
 ├── cmd/guestbuild/                     Build helper for the local-service guest image
+├── amdl/                               Companion streaming and download engine source
+├── packaging/windows/                  Installer, bootstrap and offline-package scripts
+├── .github/workflows/release.yml       Tagged Windows build and GitHub Release job
 ├── docs/images/                        Screenshots used by the README files
 └── THIRD-PARTY.txt                     Third-party notices
 ```
 
 `internal/catalog` is UI-independent; `internal/engine` launches helper processes and handles their results; `internal/player` decodes PCM and manages audio devices. `state.go` coordinates background work and posts results back to the Gio UI thread.
+
+## Release builds
+
+Pushing a tag such as `v2026.12.21` starts the Windows job in [`.github/workflows/release.yml`](.github/workflows/release.yml). The workflow builds AM Hub from the repository root and AMDL from `amdl/`, restores the pinned wrapper-lite runtime dependency, installs FFmpeg 7.1, compiles the administrator-level installer, checks the embedded manifest and portable archive, uploads workflow artifacts, and publishes the installer, portable ZIP, `INSTALL.txt` and `SHA256SUMS.txt` to GitHub Releases.
+
+The workflow uses the repository-scoped `GITHUB_TOKEN` with `contents: write`; no personal access token or account credential is stored in the repository. Runtime dependency assets and FFmpeg source are verified against pinned SHA-256 hashes before packaging.
 
 ## Configuration and data
 

@@ -1,0 +1,57 @@
+AM Hub offline package - component and build notes
+==================================================
+
+This package is assembled by .github/workflows/release.yml from the source
+in this repository.
+
+1. AM Hub.exe
+
+Built from the repository root with Go 1.24 using
+-buildvcs=false -trimpath -ldflags "-s -w -H=windowsgui".
+The repository's icon_windows.go writes the application icon into the
+Windows PE executable. The desktop application needs no Python, Node.js,
+WebView or Electron runtime.
+
+2. AMDL
+
+Built from the companion source in amdl/ (module "amdl") with
+-X amdl/internal/version.Commit=792a435-live2. Its source includes the
+--musicdl-live streaming protocol, ALAC/Atmos selection and the download
+pipeline used by the desktop client.
+
+3. wrapper-lite/QEMU runtime
+
+The tools/wrapper-lite tree is pinned as the runtime dependency bundle
+for this build. It contains wrapper-lite, QEMU, the blank guest disk,
+the kernel, the prepared initramfs, and required SDL3/OpenSSL runtime
+DLLs. Original licenses and BUILD-NOTES.txt are retained inside that
+directory. This repository does not grant any Apple Music subscription
+or account access.
+
+4. FFmpeg and FFprobe
+
+Files:        tools\ffmpeg.exe
+              tools\ffprobe.exe
+Build:        FFmpeg 7.1-full_build-www.gyan.dev (static Windows x64)
+Upstream:     https://www.gyan.dev/ffmpeg/builds/
+License:      GNU General Public License version 3. The full license text
+              and upstream build notice are under licenses\ffmpeg as
+              LICENSE and README.txt. The upstream 7.1 source archive is
+              included alongside as ffmpeg-7.1.tar.xz.
+
+The workflow installs the community Chocolatey package ffmpeg-full
+version 7.1.0 and copies the two media binaries without modification.
+AM Hub and AMDL invoke them as separate command-line programs.
+
+5. Installer
+
+The visible installer is a single administrator-level Go GUI executable
+with an embedded requireAdministrator manifest and icon. It embeds an
+Inno Setup wizard with the compressed application payload. It creates
+a writable private temporary directory before launching the wizard and
+passes that directory through TEMP/TMP. The wizard installs for all
+users under Program Files, creates the standard shortcuts, registers
+the uninstaller, and generates unins000.exe.
+
+No account credentials, tokens, saved sessions, logs or downloaded media
+are present in this offline package.

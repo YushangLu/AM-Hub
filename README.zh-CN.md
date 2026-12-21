@@ -6,6 +6,15 @@ AM Hub 是一款用 Go 编写、使用 [Gio](https://gioui.org/) 直接绘制界
 
 ![AM Hub「潮汐」全屏播放与同步歌词](docs/images/tide.png)
 
+## 下载
+
+Windows x64 版本发布在仓库的 [Releases 页面](https://github.com/YushangLu/AM-Hub/releases/latest)：
+
+- **离线安装程序**：请求管理员权限，安装到 `Program Files\AM Hub`，创建快捷方式并登记卸载入口。
+- **便携版 ZIP**：解压后直接运行 `AM Hub\AM Hub.exe`，无需安装。
+
+两个资产都由 GitHub Actions 从源码重新构建，包含客户端、AMDL、固定版本的 wrapper-lite/QEMU 运行库以及 FFmpeg/FFprobe。安装程序未做商业签名，请先核对随附的 `SHA256SUMS.txt`。
+
 ## 主要特性
 
 - **原生且流畅：** Go 与 Gio 直接完成窗口、绘制、文字排版、指针输入和动画；Windows 音频使用 WASAPI，其他系统使用 Oto。
@@ -48,9 +57,7 @@ AM Hub 是一款用 Go 编写、使用 [Gio](https://gioui.org/) 直接绘制界
 
 ## 运行 AM Hub
 
-本仓库**只保存源码**，不提交可执行文件、下载的音乐或捆绑的第三方二进制。
-
-Windows 用户可使用维护者另行提供的 AM Hub 安装程序或便携压缩包；完整的 Windows 离线包会同时带上客户端及下文列出的外部工具。也可以直接从源码构建运行，步骤见[自行构建](#自行构建)。
+可执行文件、下载的音乐和捆绑的第三方二进制不提交到 Git。Windows 用户请从 [Releases 页面](https://github.com/YushangLu/AM-Hub/releases/latest) 获取构建成品；也可以按[自行构建](#自行构建)从源码编译。完整的 Windows 离线包同时带上客户端及下文列出的外部工具。
 
 AM Hub 是一个客户端。本地音乐、公开曲库浏览和可用的试听片段无需账号即可使用。**登录云端资料库、在线播放整曲和下载歌曲，需要另行提供的兼容本机服务，并取决于你的 Apple Music 账号权限。** 本仓库不包含订阅、账号凭据或受保护内容的解密组件。
 
@@ -62,7 +69,7 @@ AM Hub 是一个客户端。本地音乐、公开曲库浏览和可用的试听�
 | [Gio](https://gioui.org/) 0.8.0 | 窗口、界面、文字、输入 | 通过 Go 模块引入，不需要浏览器运行时。 |
 | [Oto](https://github.com/ebitengine/oto) 3.3.3 | 跨平台音频输出 | Windows 优先使用 WASAPI，Oto 作为回退。 |
 | FFmpeg、FFprobe | 音频解码、PCM 输出、探测、封面与转码 | 放到可执行文件旁的 `tools` 目录或加入 `PATH`。 |
-| AMDL（`amdl`） | 获得授权的在线整曲与下载 | 配套程序；放入 `tools` 或通过 `AMHUB_TOOLS` 指定。 |
+| AMDL（`amdl`） | 获得授权的在线整曲与下载 | 由仓库随附的 [`amdl/`](amdl/) Go 源码构建；放入 `tools` 或通过 `AMHUB_TOOLS` 指定。 |
 | wrapper-lite / QEMU | 本机 Apple Music 账号、许可和歌单服务 | 可选但完整的在线播放、云端资料库和下载功能需要它；请仅使用可信的兼容版本。 |
 | LRCLIB | 公开歌词匹配 | 仅在启用在线歌词且本地没有可用歌词时联网查询。 |
 
@@ -122,11 +129,20 @@ sudo apt-get install build-essential pkg-config libwayland-dev libx11-dev libx11
 │   └── appicon/                        应用图标写入工具
 ├── cmd/library/                        虚拟机内的资料库桥接程序
 ├── cmd/guestbuild/                     构建本机服务镜像的辅助程序
+├── amdl/                               配套播放与下载引擎源码
+├── packaging/windows/                  安装器、包装器和离线包构建脚本
+├── .github/workflows/release.yml       标签触发的 Windows 构建与 GitHub Release 任务
 ├── docs/images/                        README 使用的界面截图
 └── THIRD-PARTY.txt                     第三方组件声明
 ```
 
 `internal/catalog` 不依赖界面；`internal/engine` 启动并管理外部程序及其结果；`internal/player` 负责 PCM 解码和音频设备。`state.go` 调度后台工作，并把结果交回 Gio 界面线程。
+
+## 发布构建
+
+推送形如 `v2026.12.21` 的标签会启动 [`.github/workflows/release.yml`](.github/workflows/release.yml) 中的 Windows 任务。工作流从仓库根目录构建 AM Hub、从 `amdl/` 构建 AMDL，还原固定版本的 wrapper-lite 运行依赖，安装 FFmpeg 7.1，编译默认管理员的安装程序，检查嵌入清单及便携包，上传工作流工件，并把安装程序、便携 ZIP、`INSTALL.txt` 和 `SHA256SUMS.txt` 发布到 GitHub Releases。
+
+工作流使用仓库作用域的 `GITHUB_TOKEN` 和 `contents: write`，仓库中不保存个人访问令牌或账号凭据。运行依赖资产与 FFmpeg 源码在打包前都会校验固定的 SHA-256。
 
 ## 配置与数据
 
