@@ -1,4 +1,4 @@
-AM Hub Windows x64 离线完整安装版（v2026.12.23.1）
+AM Hub Windows x64 离线完整安装版（v2026.12.23.2）
 ==============================================
 
 一、这是 AM Hub
@@ -9,7 +9,7 @@ wrapper-lite/QEMU 运行组件随包提供，无需在目标电脑上另行安�
 
 二、安装
 
-1. 双击 AM-Hub-Windows-x64-Offline-Setup-2026.12.23.1.exe。
+1. 双击 AM-Hub-Windows-x64-Offline-Setup-2026.12.23.2.exe。
    不需要运行 CMD、PowerShell 或任何额外脚本。
 2. 安装程序默认请求管理员权限。Windows 弹出“是否允许此应用对你的设备
    进行更改”时选择“是”。这一步用于安装到 Program Files，并写入所有
@@ -17,6 +17,13 @@ wrapper-lite/QEMU 运行组件随包提供，无需在目标电脑上另行安�
 3. 默认安装到 C:\Program Files\AM Hub，也可以自行选择其他目录。
 4. 可选择创建桌面快捷方式；开始菜单会创建 AM Hub 快捷方式。
 5. 安装完成后点击“完成”即可启动 AM Hub。日常运行不需要每次使用管理员。
+
+如果电脑已经安装旧版 AM Hub，直接运行新版安装程序即可。安装向导会读取
+现有的卸载登记，在欢迎页显示已安装的版本和目标版本；就绪页的主按钮会显示
+“更新”。更新沿用原来的安装目录、开始菜单组、界面语言、快捷方式和组件
+选择，原位替换程序文件并更新“应用和功能”中的版本号，不会删除设置、
+下载的音乐、歌词缓存或本地资料库。更新前请按提示保存工作并关闭正在运行
+的 AM Hub。
 
 安装器会自行准备可写的临时目录，不依赖当前账户的系统 TEMP 是否可写。
 安装包没有商业代码签名证书，SmartScreen 可能提示“已保护你的电脑”；
@@ -62,8 +69,8 @@ wrapper-lite/QEMU 运行组件随包提供，无需在目标电脑上另行安�
 
 在 PowerShell 中进入保存发布文件的目录运行：
 
-  Get-FileHash .\AM-Hub-Windows-x64-Offline-Setup-2026.12.23.1.exe -Algorithm SHA256
-  Get-FileHash .\AM-Hub-Windows-x64-Portable-2026.12.23.1.zip -Algorithm SHA256
+  Get-FileHash .\AM-Hub-Windows-x64-Offline-Setup-2026.12.23.2.exe -Algorithm SHA256
+  Get-FileHash .\AM-Hub-Windows-x64-Portable-2026.12.23.2.zip -Algorithm SHA256
 
 结果应与 SHA256SUMS.txt 中对应行一致。便携版 ZIP 解压后直接运行
 AM Hub\AM Hub.exe，不写入 Program Files、开始菜单或卸载登记。

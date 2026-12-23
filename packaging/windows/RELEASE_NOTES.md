@@ -1,33 +1,29 @@
-# AM Hub v2026.12.23.1 · Windows x64
+# AM Hub v2026.12.23.2 · Windows x64
 
-按 **F11** 进入沉浸式播放，按 **Esc** 恢复原来窗口的大小、位置和最大化状态。静置约 3 秒后，播放和退出控件一起淡出。移动鼠标、触摸或按键即可唤回。
+## 中文
 
-Windows 10/11 x64 用户可以选择离线安装程序（需管理员权限）或便携版 ZIP（解压后运行 `AM Hub\AM Hub.exe`）。两个版本均包含运行组件。安装程序未做商业代码签名，运行前请使用 `SHA256SUMS.txt` 核对下载文件。安装步骤和账户要求见 `INSTALL.txt`。
+本次是 **Windows 安装体验的修复更新**，应用功能和 v2026.12.23.1 相同。
 
-## 播放与歌词
+- 安装新版时，安装向导会识别已有的 AM Hub 安装，在欢迎页显示已安装版本和目标版本；就绪页的主按钮显示 **更新**，不再按首次安装对待。
+- 更新会沿用原来的安装目录、开始菜单组、界面语言、快捷方式和桌面图标选择，不再强制回到默认目录。
+- 程序文件在原位置替换，卸载登记和“应用和功能”中的版本号随之更新。个人设置、下载的音乐、歌词和封面缓存以及本地资料库不会删除。
+- 仍为默认管理员安装，包含 AM Hub、AMDL、wrapper-lite/QEMU 和 FFmpeg/FFprobe。建议更新前关闭正在运行的 AM Hub；安装器也会检测并提示关闭占用文件的程序。
 
-- 光带从当前封面取色，随实际播放的低频、高频和节奏缓慢起伏。去掉叠加噪点，强拍经过平滑处理。可通过已有的“减少动效”设置关闭动态效果。
-- 当前歌词沿字形渐变高亮。增强 LRC 和带时间的 TTML 片段使用原始词时间，只有行时间的歌词按行估算。滚轮或拖动可以浏览，点击可定位，约 4 秒后恢复跟唱。
-- 中英文歌名、换行歌词和双语译文按实际字形排版。中文和英文主歌词优先使用本机安装的方正姚体和 Century Gothic Bold，缺少字体时自动回退。无需安装额外字体。
+已经安装过旧版本的用户直接下载并运行新的离线安装程序即可；便携版 ZIP 仍保持解压即用。
 
-## 代码和设置
+完整的原因、修改位置与验证记录见[本次更新说明](https://github.com/YushangLu/AM-Hub/blob/v2026.12.23.2/docs/releases/v2026.12.23.2.md)。
 
-| 文件 | 变更 |
-| --- | --- |
-| internal/desktop 下的 fullscreen_windows.go、fullscreen_other.go、run.go、theatre.go | 全屏切换、窗口恢复、控件淡出和输入处理，移除程序内置的 99 MiB Go 内存软上限。 |
-| theatre_art.go、resonance.go、stage.go、listening.go | 封面取色、曲线分层与阻尼、播放控制和歌词滚动。 |
-| theatre_type.go、theatre_ink.go、draw.go、motion.go、internal/locale/english.go | 字体选择、长句排版、动态高光和英文提示。 |
-| renderer_windows.go、art.go、sleeve.go、playlist_art.go | 复用绘制资源，释放闲置缓存。接电且未开启节电模式时创建图形设备优先选高性能适配器，可能增加独显功耗。电池供电启动时使用系统默认适配器。 |
-| internal/player 下的 player.go、levels.go、lyrics.go、lyric_source.go | 从已有音频流提取能量，按播放时钟驱动画面，保留词时间及缓存。 |
+## English
 
-## 验证与限制
+This is a **Windows installer experience fix**. Application features are the same as v2026.12.23.1.
 
-Windows 2560×1440、150% 缩放下验证了普通窗口和最大化窗口的进入、退出与恢复，以及本地音频播放。101 项测试通过，18 项条件测试跳过。触控通过模拟输入验证。双语曲目控件隐藏后，主进程专用工作集约 152–155 MB，切换时更高。没有设置 150 MB 硬上限，实际占用受封面尺寸、字体和显卡驱动影响。
+- When a newer installer starts, it recognizes the existing AM Hub installation, shows the installed and target versions on the welcome page, and changes the ready-page action to **Update** instead of presenting a first-time install.
+- Updates reuse the existing installation folder, Start-menu group, UI language, shortcuts and desktop-icon choice. A custom installation folder is no longer reset to the default.
+- Application files are replaced in place, and the uninstall registration and version shown in Apps & features are updated. Personal settings, downloaded music, lyric and cover caches, and the local library are preserved.
+- The installer remains administrator-level and still bundles AM Hub, AMDL, wrapper-lite/QEMU and FFmpeg/FFprobe. Close any running AM Hub before updating; Setup also checks for and prompts about processes holding locked files.
 
-## Windows release
+Existing users can download and run the new offline installer directly. The portable ZIP remains extract-and-run.
 
-Press **F11** to open the immersive player and **Esc** to restore the previous window. The artwork sets the palette and the music drives the ribbons. Move the mouse, touch the screen or press a key to reveal the controls. Scroll or drag to browse lyrics. Highlights follow word timings when available and use line timing otherwise.
+Sources and verification details: [v2026.12.23.2 release notes](https://github.com/YushangLu/AM-Hub/blob/v2026.12.23.2/docs/releases/v2026.12.23.2.md).
 
-The built-in 99 MiB Go memory limit has been removed. Memory usage can exceed 150 MB. On AC power, the app may use a dedicated GPU when battery saver is off.
-
-[完整更新说明 / Full update notes](https://github.com/YushangLu/AM-Hub/blob/v2026.12.23.1/docs/releases/v2026.12.23.1.md) · [本次源码变更 / Compare](https://github.com/YushangLu/AM-Hub/compare/v2026.12.21.1...v2026.12.23.1)
+[Previous release: v2026.12.23.1](https://github.com/YushangLu/AM-Hub/releases/tag/v2026.12.23.1) · [本次源码变更 / Compare](https://github.com/YushangLu/AM-Hub/compare/v2026.12.23.1...v2026.12.23.2)

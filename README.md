@@ -10,7 +10,7 @@ AM Hub is a native desktop music player written in Go with a [Gio](https://gioui
 
 Windows x64 builds are published on the repository's [Releases page](https://github.com/YushangLu/AM-Hub/releases/latest):
 
-- **Offline installer** — requests administrator approval, installs under `Program Files\AM Hub`, creates shortcuts and registers an uninstaller.
+- **Offline installer** — requests administrator approval, installs under `Program Files\AM Hub`, creates shortcuts and registers an uninstaller. Running a newer installer detects the existing installation and updates it in place while keeping your folder, shortcuts, settings and downloads.
 - **Portable ZIP** — extract and run `AM Hub\AM Hub.exe` without installing.
 
 Both assets are rebuilt from source by GitHub Actions and include the client, AMDL, the pinned wrapper-lite/QEMU runtime, and FFmpeg/FFprobe. The installer is unsigned; verify the attached `SHA256SUMS.txt`.

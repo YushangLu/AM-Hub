@@ -10,7 +10,7 @@ AM Hub 是一款用 Go 编写、使用 [Gio](https://gioui.org/) 直接绘制界
 
 Windows x64 版本发布在仓库的 [Releases 页面](https://github.com/YushangLu/AM-Hub/releases/latest)：
 
-- **离线安装程序**：请求管理员权限，安装到 `Program Files\AM Hub`，创建快捷方式并登记卸载入口。
+- **离线安装程序**：请求管理员权限，安装到 `Program Files\AM Hub`，创建快捷方式并登记卸载入口。运行新版安装程序时会检测已有安装并原位更新，沿用原来的安装目录、快捷方式、设置和下载文件。
 - **便携版 ZIP**：解压后直接运行 `AM Hub\AM Hub.exe`，无需安装。
 
 两个资产都由 GitHub Actions 从源码重新构建，包含客户端、AMDL、固定版本的 wrapper-lite/QEMU 运行库以及 FFmpeg/FFprobe。安装程序未做商业签名，请先核对随附的 `SHA256SUMS.txt`。

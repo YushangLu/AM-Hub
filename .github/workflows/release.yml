@@ -109,19 +109,19 @@ jobs:
           if (-not (Select-String -LiteralPath $manifest -Pattern 'level="requireAdministrator"' -Quiet)) {
             throw "Installer is missing requireAdministrator"
           }
-          & 7z t (Join-Path "dist\release" "AM-Hub-Windows-x64-Portable-2026.12.23.1.zip") | Out-Host
+          & 7z t (Join-Path "dist\release" "AM-Hub-Windows-x64-Portable-2026.12.23.2.zip") | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "Portable archive integrity test failed" }
           Get-Content -LiteralPath "dist\release\SHA256SUMS.txt"
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AM-Hub-Windows-x64-2026.12.23.1
+          name: AM-Hub-Windows-x64-2026.12.23.2
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/release/AM-Hub-Windows-x64-Offline-Setup-2026.12.23.1.exe
-            dist/release/AM-Hub-Windows-x64-Portable-2026.12.23.1.zip
+            dist/release/AM-Hub-Windows-x64-Offline-Setup-2026.12.23.2.exe
+            dist/release/AM-Hub-Windows-x64-Portable-2026.12.23.2.zip
             dist/release/SHA256SUMS.txt
             dist/release/INSTALL.txt
 
@@ -132,8 +132,8 @@ jobs:
           $title = "AM Hub " + $tag.TrimStart("v")
           $notes = "packaging\windows\RELEASE_NOTES.md"
           $files = @(
-            "dist\release\AM-Hub-Windows-x64-Offline-Setup-2026.12.23.1.exe",
-            "dist\release\AM-Hub-Windows-x64-Portable-2026.12.23.1.zip",
+            "dist\release\AM-Hub-Windows-x64-Offline-Setup-2026.12.23.2.exe",
+            "dist\release\AM-Hub-Windows-x64-Portable-2026.12.23.2.zip",
             "dist\release\SHA256SUMS.txt",
             "dist\release\INSTALL.txt"
           )
