@@ -9,15 +9,11 @@ import (
 	"time"
 
 	"gioui.org/f32"
-	"gioui.org/font"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/text"
-	"gioui.org/unit"
 	"github.com/YushangLu/AM-Hub/internal/dialog"
 	"github.com/YushangLu/AM-Hub/internal/player"
-	"golang.org/x/image/math/fixed"
 )
 
 type playerStage struct {
@@ -89,6 +85,10 @@ func (u *UI) seek(r R, wide bool) {
 	pos, dur := u.playbackTime()
 	rail := r
 	rail.h = 26
+	if u.theatre.active {
+		rail.x += 54
+		rail.w -= 108
+	}
 	h := u.hot("barseek", rail, "")
 	if (h.held || h.clicked) && dur > 0 {
 		pos = h.frac * dur
@@ -110,21 +110,28 @@ func (u *UI) seek(r R, wide bool) {
 	}
 	extra := int(math.Round(2 * amount))
 	thick, radius := 4+extra, 5+extra
-	line := R{rail.x, cy - thick/2, rail.w, thick}
-	u.box(line, thick/2, alpha(fg, 47))
-	line.w = width
-	u.box(line, thick/2, accent)
-	if dur > 0 {
-		u.box(R{line.x + width - radius, cy - radius, radius * 2, radius * 2}, radius, accent)
+	if u.theatre.active {
+		u.soundRail(rail, width, extra)
+	} else {
+		line := R{rail.x, cy - thick/2, rail.w, thick}
+		u.box(line, thick/2, alpha(fg, 47))
+		line.w = width
+		u.box(line, thick/2, accent)
+		if dur > 0 {
+			u.box(R{line.x + width - radius, cy - radius, radius * 2, radius * 2}, radius, accent)
+		}
 	}
-	if wide {
+	if u.theatre.active {
+		u.text(R{r.x, cy - 12, 50, 24}, clock(pos), 13, sub, true)
+		u.text(R{r.x + r.w - 50, cy - 12, 50, 24}, end, 13, sub, true, 2)
+	} else if wide {
 		u.text(R{r.x, cy + 8, 66, 20}, clock(pos), 12, sub, true)
 		u.text(R{r.x + r.w - 66, cy + 8, 66, 20}, end, 12, sub, true, 2)
 	}
 	if (h.over || h.held) && dur > 0 {
 		x := rail.x + int(float64(rail.w)*h.frac)
 		s := clock(h.frac * dur)
-		if idx := u.lineAt(h.frac * dur); idx >= 0 && !u.preview {
+		if idx := u.lineAt(h.frac * dur); idx >= 0 && !u.preview && !u.theatre.active {
 			s += "    " + u.lines[idx].Text
 		}
 		w := min(rail.w, 23+len([]rune(s))*12)
@@ -237,10 +244,7 @@ func (u *UI) toggleVinyl() {
 }
 
 func (u *UI) platter(r R, art string, tone C) {
-	vinyl := u.db.Vinyl
-	if u.theatre.active {
-		vinyl = u.db.TheatreStyle == "press"
-	}
+	vinyl := u.db.Vinyl && !u.theatre.active
 	target := 0.
 	if vinyl {
 		target = 1
@@ -258,11 +262,8 @@ func (u *UI) platter(r R, art string, tone C) {
 		hint = "长按看原图 · 轻点切换黑胶"
 	}
 	if u.theatre.active {
-		if vinyl {
-			hint = "转动唱片定位 · 点按切换风格"
-		} else {
-			hint = "左右滑动切歌 · 点按切换风格"
-		}
+		hint = "点按播放或暂停 · 左右滑动切歌"
+		defer u.glassTransform(r)()
 	}
 	hit := u.hot("sleeve", r, hint)
 	lens := u.sleeveLens(r, hit)
@@ -311,7 +312,7 @@ func (u *UI) platter(r R, art string, tone C) {
 		}
 	} else if hit.clicked {
 		if u.theatre.active {
-			u.intent = u.switchTheatre
+			u.intent = u.toggle
 		} else {
 			u.intent = u.toggleVinyl
 		}
@@ -325,6 +326,19 @@ func (u *UI) platter(r R, art string, tone C) {
 	r = r.shrink(int(float64(r.w) * .025 * (1 - arrival)))
 	radius := max(8, r.w/32)
 	rad := radius + int(float64(r.w/2-radius)*mode)
+	if u.theatre.active {
+		pic := u.detail.display
+		if pic.Size().X == 0 {
+			if a := u.imgs.get(art); a != nil {
+				pic = a.pic
+			}
+		}
+		u.prism(r, pic)
+		if lens {
+			u.loupe(r, hit)
+		}
+		return
+	}
 	// A single cached shadow replaces sixteen full-size translucent paths.
 	shadow := u.imgs.shadows[0]
 	if mode >= .5 {
@@ -538,7 +552,9 @@ func (u *UI) readingTab(area R, dir int, draw func(R)) {
 	move := op.Affine(f32.Affine2D{}.Offset(f32.Pt(float32(dir*14)*u.scale*float32(1-f), 0))).Push(u.g.Ops)
 	draw(area)
 	move.Pop()
-	u.box(area, 0, alpha(bg, byte(156*(1-f))))
+	if !u.theatre.active {
+		u.box(area, 0, alpha(bg, byte(156*(1-f))))
+	}
 	clipper.Pop()
 }
 
@@ -550,39 +566,34 @@ type verseLayout struct {
 	scale  float32
 	size   int
 	edges  []int
+	blocks []verseBlock
+	sp     float32
 	height int
 }
 
 func (u *UI) verses(area R) *verseLayout {
 	v := &u.stage.flow
-	if v.head == &u.lines[0] && len(v.edges) == len(u.lines)+1 && v.area == area && v.scale == u.scale {
+	if v.head == &u.lines[0] && len(v.edges) == len(u.lines)+1 && v.area == area && v.scale == u.scale && v.sp == u.g.Metric.PxPerSp && (v.blocks != nil) == u.theatre.active {
 		return v
 	}
 	size := min(44, max(24, min(area.w/14, area.h/14)))
 	timed := u.lines[0].At >= 0
-	if u.theatre.active {
-		size = u.theatreFontSize(area)
-	}
 	if !timed {
 		size = size * 4 / 5
 	}
-	*v = verseLayout{head: &u.lines[0], area: area, scale: u.scale, size: size, edges: make([]int, len(u.lines)+1)}
-	params := text.Parameters{Font: u.fontFor(u.verseFace(), font.Font{Typeface: u.th.Face, Weight: font.Bold}), PxPerEm: fixed.I(u.g.Sp(unit.Sp(size))), MaxWidth: u.p(area.w - 21), MinWidth: u.p(area.w - 21), Locale: u.g.Locale}
-	spacing := min(size, max(16, area.h/8-size*3/2))
-	for j, l := range u.lines {
-		height := size * 3 / 2
-		if len([]rune(l.Text))*size*5/4 > area.w-21 {
-			sh := u.th.Shaper
-			sh.LayoutString(params, strings.ReplaceAll(l.Text, "\n", " "))
-			for {
-				g, ok := sh.NextGlyph()
-				if !ok {
-					break
-				}
-				height = max(height, int(math.Ceil(float64(int(g.Y)+g.Descent.Ceil())/float64(u.scale)))+2)
+	*v = verseLayout{head: &u.lines[0], area: area, scale: u.scale, sp: u.g.Metric.PxPerSp, size: size, edges: make([]int, len(u.lines)+1)}
+	if u.theatre.active {
+		u.theatreVerses(v, timed)
+	} else {
+		spacing := min(size, max(16, area.h/8-size*3/2))
+		for j, l := range u.lines {
+			height := size * 3 / 2
+			if len([]rune(l.Text))*size*5/4 > area.w-21 {
+				h, _ := u.typeExtent(l.Text, verseText, size, area.w-21)
+				height = max(height, h)
 			}
+			v.edges[j+1] = v.edges[j] + height + spacing
 		}
-		v.edges[j+1] = v.edges[j] + height + spacing
 	}
 	v.height = v.edges[len(u.lines)]
 	if timed {
@@ -643,14 +654,14 @@ func (u *UI) lyricsPane(area R) {
 			if math.Abs(float64(target-st.from)) > float64(area.h) {
 				u.lyricOffset = target
 			} else {
-				u.lyricOffset = st.from + int(math.Round(float64(target-st.from)*u.anim(st.followAt, 380)))
+				u.lyricOffset = st.from + int(math.Round(float64(target-st.from)*u.verseEase(st.followAt, 380)))
 			}
 		default:
 			st.followAt = time.Time{}
 			st.target = target
 		}
 	}
-	focus := u.anim(st.highlight, 300)
+	focus := u.verseEase(st.highlight, 300)
 	u.scroll("lyric", area, &u.lyricOffset, v.height, func(y int) {
 		start := max(0, sort.SearchInts(v.edges, area.y-y)-1)
 		for j := start; j < len(u.lines); j++ {
@@ -660,11 +671,8 @@ func (u *UI) lyricsPane(area R) {
 			}
 			l := u.lines[j]
 			col, scale := sub, 1.
-			if u.isNight() {
-				col = rgb(0xdce7ed)
-			}
+			strength, hover := 0., 0.
 			if timed {
-				strength := 0.
 				if j == active {
 					strength = focus
 				} else if j == st.previous {
@@ -674,45 +682,41 @@ func (u *UI) lyricsPane(area R) {
 				col = mix(mix(dim, bg, distance*.43), accent, strength)
 				scale = .8 + .2*strength
 				if u.theatre.active {
-					if u.isNight() {
-						col = mix(alpha(ink, byte(max(15., 132.-distance*124.))), ink, strength)
-						scale = .86 + .14*strength
-					} else {
-						col = mix(mix(sub, rgb(0xf5f0e4), min(.96, distance*.78)), rgb(0xbd371e), strength)
-						scale = .85 + .15*strength
-					}
+					minScale := math.Min(1, 16./float64(v.blocks[j].size))
+					scale = max(minScale, .5+.12*max(0., 1-distance))
+					scale += (1 - scale) * strength
 				}
 				h := u.hot(fmt.Sprint("lyric", j), row, "跳到 "+clock(l.At+u.lyricShift))
-				if hover := u.hover(h); hover > 0 {
-					if u.isNight() {
+				if over := u.hover(h); over > 0 && (!u.theatre.active || u.theatre.chrome.x > .5) {
+					hover = over
+					if u.theatre.active {
 						col = mix(col, ink, hover)
 					} else {
 						col = mix(col, fg, hover)
 					}
-					scale = max(.8+.045*hover, scale)
+					if u.theatre.active {
+						scale += max(0., .78-scale) * hover
+					} else {
+						scale = max(.8+.045*hover, scale)
+					}
 				}
 				scale -= .035 * u.press(h)
-				if h.clicked {
+				if h.clicked && (!u.theatre.active || !u.theatre.moved) {
 					u.intent = func() { u.jump(l.At + u.lyricShift) }
 				}
 			}
 			if u.theatre.active {
-				// Keep text fading into the paper / sky as it crosses the clip.
-				edge := min(row.y+row.h/2-area.y, area.y+area.h-row.y-row.h/2)
-				if edge <= 0 {
-					continue
-				}
-				if margin := min(row.h/2+6, area.h/6); edge < margin {
-					col.A = byte(int(col.A) * edge / margin)
-				}
+				u.drawVerse(&v.blocks[j], area, row, scale, strength, hover, timed)
+				continue
 			}
-			pivot := f32.Pt(float32(u.p(row.x)), float32(u.p(row.y+row.h/2)))
+			anchor := row.x
+			pivot := f32.Pt(float32(u.p(anchor)), float32(u.p(row.y+row.h/2)))
 			s := op.Affine(f32.Affine2D{}.Scale(pivot, f32.Pt(float32(scale), float32(scale)))).Push(u.g.Ops)
 			line := l.Text
 			if len(u.lines) == 1 && l.At < 0 && line == "纯音乐" {
 				line = tr(line)
 			}
-			u.rawTypeset(R{row.x, row.y, row.w - 8, row.h}, line, v.size, col, true, 0, u.verseFace())
+			u.rawTypeset(R{row.x, row.y, row.w - 8, row.h}, line, v.size, col, true, 0, verseText)
 			s.Pop()
 		}
 	})

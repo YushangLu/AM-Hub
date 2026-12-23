@@ -309,6 +309,22 @@ func encodeLRC(rows []Line) ([]byte, error) {
 			continue
 		}
 		ms := int64(math.Round(l.At * 1000))
+		if len(l.Cues) > 0 {
+			rs := []rune(line)
+			var marked strings.Builder
+			last := 0
+			for _, c := range l.Cues {
+				if c.Rune < last || c.Rune > len(rs) || !finite(c.At) || c.At < 0 || c.At >= 600000 {
+					continue
+				}
+				marked.WriteString(string(rs[last:c.Rune]))
+				m := int64(math.Round(c.At * 1000))
+				fmt.Fprintf(&marked, "<%02d:%02d.%03d>", m/60000, m/1000%60, m%1000)
+				last = c.Rune
+			}
+			marked.WriteString(string(rs[last:]))
+			line = marked.String()
+		}
 		fmt.Fprintf(&b, "[%02d:%02d.%03d]%s\n", ms/60000, ms/1000%60, ms%1000, line)
 		if b.Len() > maxLyrics {
 			return nil, errors.New("歌词文件过大")

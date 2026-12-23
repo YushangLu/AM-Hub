@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -17,12 +18,61 @@ import (
 type Line struct {
 	At   float64
 	Text string
+	Cues []Cue
+}
+
+// Cue times a word or syllable in the primary line, measured in runes.
+type Cue struct {
+	Rune int
+	At   float64
+}
+
+func addCue(cues []Cue, at float64, offset int) []Cue {
+	if !finite(at) || at < 0 || at >= 600000 || len(cues) >= 512 {
+		return cues
+	}
+	if n := len(cues); n > 0 {
+		last := cues[n-1]
+		if at < last.At || offset < last.Rune {
+			return cues
+		}
+		if offset == last.Rune {
+			cues[n-1].At = at
+			return cues
+		}
+		if at == last.At {
+			return cues
+		}
+	}
+	return append(cues, Cue{offset, at})
+}
+
+func wordCues(raw string, shift float64) []Cue {
+	var cues []Cue
+	pos, size := 0, 0
+	for _, m := range wordTime.FindAllStringSubmatchIndex(raw, 512) {
+		part := raw[pos:m[0]]
+		if size == 0 {
+			part = strings.TrimLeftFunc(part, unicode.IsSpace)
+		}
+		size += utf8.RuneCountInString(part)
+		pos = m[1]
+		if decimal(raw[m[4]:m[5]]) >= 60 {
+			continue
+		}
+		at := decimal(raw[m[2]:m[3]])*60 + decimal(raw[m[4]:m[5]]) + shift
+		if m[6] >= 0 {
+			at += decimal("0." + raw[m[6]:m[7]])
+		}
+		cues = addCue(cues, at, size)
+	}
+	return cues
 }
 
 var (
 	stamp    = regexp.MustCompile(`\[(\d{1,4}):(\d{1,2})(?:[.:](\d{1,3}))?\]`)
 	offset   = regexp.MustCompile(`(?i)\[offset:\s*([+-]?[0-9]+)\]`)
-	wordTime = regexp.MustCompile(`<\d+:\d{1,2}(?:[.:]\d+)?>`)
+	wordTime = regexp.MustCompile(`<(\d+):(\d{1,2})(?:[.:](\d+))?>`)
 	metadata = regexp.MustCompile(`(?i)^\[(ar|ti|al|by|offset|re|ve|au|length|id|tool|language):`)
 )
 
@@ -42,7 +92,8 @@ func parseLRC(raw string) []Line {
 			continue
 		}
 		tags := stamp.FindAllStringSubmatch(row, 256)
-		text := strings.TrimSpace(wordTime.ReplaceAllString(stamp.ReplaceAllString(row, ""), ""))
+		content := stamp.ReplaceAllString(row, "")
+		text := strings.TrimSpace(wordTime.ReplaceAllString(content, ""))
 		if text == "" {
 			continue
 		}
@@ -53,12 +104,16 @@ func parseLRC(raw string) []Line {
 			plain = append(plain, Line{At: -1, Text: text})
 			continue
 		}
+		var cues []Cue
+		if len(tags) == 1 && strings.Contains(content, "<") {
+			cues = wordCues(content, shift)
+		}
 		for _, m := range tags {
 			if decimal(m[2]) >= 60 {
 				continue
 			}
 			at := decimal(m[1])*60 + decimal(m[2]) + decimal("0."+m[3]) + shift
-			timed = append(timed, Line{At: max(0, at), Text: text})
+			timed = append(timed, Line{At: max(0, at), Text: text, Cues: cues})
 		}
 		if len(timed) > maxLyricLines {
 			return nil
@@ -125,6 +180,10 @@ func parseTTML(raw string) []Line {
 	d := xml.NewDecoder(strings.NewReader(raw))
 	var lines []Line
 	var text strings.Builder
+	var cues []Cue
+	var spanEnd float64
+	var runes int
+	var space bool
 	in := false
 	head := false
 	at := -1.0
@@ -148,31 +207,68 @@ func parseTTML(raw string) []Line {
 				in = true
 				at = -1
 				text.Reset()
+				cues = nil
+				runes, space = 0, false
+				spanEnd = -1
 			}
-			if in && at < 0 {
+			if in && (at < 0 || el.Name.Local == "span") {
 				for _, a := range el.Attr {
 					if a.Name.Local == "begin" {
-						at = timecode(a.Value)
+						tm := timecode(a.Value)
+						if at < 0 {
+							at = tm
+						}
+						if el.Name.Local == "span" {
+							k := runes
+							if space {
+								k++
+							}
+							cues = addCue(cues, tm, k)
+						}
+					}
+					if el.Name.Local == "span" && a.Name.Local == "end" {
+						spanEnd = timecode(a.Value)
 					}
 				}
 			}
 			if in && el.Name.Local == "br" {
-				text.WriteString(" ")
+				space = runes > 0
 			}
 		case xml.CharData:
 			if in {
-				text.Write(el)
+				for _, ch := range string(el) {
+					if unicode.IsSpace(ch) {
+						space = runes > 0
+						continue
+					}
+					if space {
+						text.WriteByte(' ')
+						runes++
+						space = false
+					}
+					text.WriteRune(ch)
+					runes++
+				}
 			}
 		case xml.EndElement:
 			if el.Name.Local == "head" {
 				head = false
 			}
+			if in && el.Name.Local == "span" && spanEnd >= 0 {
+				cues = addCue(cues, spanEnd, runes)
+				spanEnd = -1
+			}
 			if in && el.Name.Local == "p" {
-				if line := strings.Join(strings.Fields(text.String()), " "); line != "" && len(line) <= 8192 {
+				if line := text.String(); line != "" && len(line) <= 8192 {
 					if len(lines) >= maxLyricLines {
 						return nil
 					}
-					lines = append(lines, Line{At: at, Text: line})
+					// Some TTML files only put the line start on the first
+					// span. Keep the plain LRC cache format for these lines.
+					if len(cues) == 1 && cues[0].Rune == 0 && cues[0].At == at {
+						cues = nil
+					}
+					lines = append(lines, Line{At: at, Text: line, Cues: cues})
 				}
 				in = false
 			}

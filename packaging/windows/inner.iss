@@ -1,5 +1,5 @@
 #define MyAppName "AM Hub"
-#define MyVersion "2026.12.21.1"
+#define MyVersion "2026.12.23.1"
 #define MyAppExeName "AM Hub.exe"
 
 [Setup]

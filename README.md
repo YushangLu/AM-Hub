@@ -4,7 +4,7 @@
 
 AM Hub is a native desktop music player written in Go with a [Gio](https://gioui.org/) interface. It brings Apple Music catalog browsing, your local music library, synchronized lyrics, queue management, AutoMix and download tasks into one desktop app. The interface is drawn directly by the application; no browser runtime, Electron or WebView is required.
 
-![AM Hub Tide full-screen player with synced lyrics](docs/images/tide.png)
+![AM Hub immersive player with synced lyrics](docs/images/immersive.png)
 
 ## Download
 
@@ -23,11 +23,11 @@ Both assets are rebuilt from source by GitHub Actions and include the client, AM
 - **Thoughtful playback:** Persistent queue, shuffle, repeat, drag-to-reorder, optional WASAPI exclusive output and separate streaming/download quality preferences. Online full-track playback supports AAC, ALAC and Dolby Atmos streams when the connected service provides them.
 - **AutoMix:** Analyze the ending and the next track's intro, then blend or shorten the overlap. Beat alignment is attempted when tempos are close. AutoMix never edits downloaded files.
 - **Synchronized lyrics:** Read sidecar LRC/TTML/TXT files or cached lyrics first, then the connected service and LRCLIB. Click a line to seek, adjust timing per track, export LRC and optionally stay fully local.
-- **Two full-screen experiences:** *Tide* lets you swipe the cover to change tracks. *Vinyl* turns the artwork into a draggable record with a tonearm. High-resolution artwork loads on demand.
+- **Immersive playback.** Press F11 for a full-screen view with light ribbons that take their colors from the artwork and move with the music. Scroll or drag to browse lyrics. Press Esc to restore your window.
 - **Bilingual interface:** Follow the system language or choose Simplified Chinese / English independently from the catalog storefront.
 - **Downloads:** Review tasks, choose per-task output preferences and keep completed files in the local library. A compatible local service is required for authorized downloads.
 
-![AM Hub Vinyl full-screen player](docs/images/vinyl.png)
+![AM Hub with multi-line lyrics and playback controls](docs/images/immersive-controls.png)
 
 ## Features at a glance
 
@@ -39,7 +39,7 @@ Both assets are rebuilt from source by GitHub Actions and include the client, AM
 | Library | Local import and scanning, favorites, recent history, cloud library and editable playlists when signed in. |
 | Player | Queue editing, shuffle, repeat, seek preview, volume curve, AutoMix and live signal information. |
 | Lyrics | Synced line highlighting, line click-to-seek, manual offset, refresh, local-only mode and LRC export. |
-| Full screen | Tide and Vinyl visual styles, artwork details, gesture seeking and keyboard control. |
+| Full screen | Timed lyric highlights, artwork gestures, auto-hiding controls and keyboard shortcuts. |
 | Downloads | Persistent task list, cancel/retry, formats, artwork, lyrics, naming and optional converted copies. |
 
 ### Keyboard shortcuts

@@ -25,6 +25,7 @@ const sampleRate = 48000
 const bytesPerSecond = sampleRate * 2 * 4
 
 type State struct {
+	Levels                          Levels
 	Signal                          Signal
 	Playing, Paused, Ended, Loading bool
 	Primed, Mixing, Handoff         bool
@@ -72,6 +73,7 @@ func speaker(r io.Reader) (output, error) {
 }
 
 type Player struct {
+	visual       bool
 	mu           sync.Mutex
 	state        State
 	source       string
@@ -85,6 +87,7 @@ type Player struct {
 	wg           sync.WaitGroup
 }
 type stream struct {
+	meter     atomic.Pointer[levelMeter]
 	cancel    context.CancelFunc
 	wake      chan struct{}
 	from, to  *Transition
@@ -163,6 +166,9 @@ func (p *Player) begin(start, duration float64, paused bool, from *Transition) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &stream{from: from, exclusive: p.exclusive, rate: sampleRate, cancel: cancel, wake: make(chan struct{}, 1)}
 	p.active = s
+	if p.visual {
+		s.meter.Store(new(levelMeter))
+	}
 	p.wg.Add(1)
 	go p.loop(ctx, s, p.source, p.live, start)
 }
@@ -322,6 +328,9 @@ func (m *metered) Read(b []byte) (int, error) {
 	}
 	n, err := m.source.Read(b)
 	if m.stream != nil {
+		if v := m.stream.meter.Load(); v != nil {
+			v.feed(b[:n], m.n.Load(), m.stream.rate, m.stream.stride())
+		}
 		if a := m.stream.watch.Load(); a != nil {
 			a.feedFrames(b[:n], m.stream.stride())
 		}
@@ -535,6 +544,9 @@ func (p *Player) loop(ctx context.Context, s *stream, source string, live Source
 				probe.fill(&p.state.Signal)
 			}
 			if !p.state.Paused {
+				if v := s.meter.Load(); v != nil {
+					p.state.Levels = Levels{}.Mix(v.at(count-int64(buffered), s.rate, s.stride()), g)
+				}
 				p.state.Playing = !done && count > 0
 				p.state.Loading = !done && count == 0
 				p.state.Position = max(pos, p.state.Position)

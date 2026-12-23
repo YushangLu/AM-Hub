@@ -2,28 +2,43 @@ package desktop
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
 	"gioui.org/app"
+	"gioui.org/io/event"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 )
 
 type theatreState struct {
-	window            *app.Window
-	active, wasOpen   bool
-	priorTab          string
-	previous, restore app.WindowMode
-	width, height     int
-	changed           time.Time
-	selector, arm     spring
-	painting          bool
-	meshReady         time.Time
-	mesh              paint.ImageOp
-	meshTone          C
+	readDrag, moved             bool
+	dragY                       int
+	listening                   bool
+	field                       resonance
+	title                       titleLayout
+	tiltX, tiltY                float64
+	window                      *app.Window
+	native                      nativeWindow
+	active, wasOpen, nativeFull bool
+	wasQueue                    bool
+	priorScroll                 int
+	priorTab                    string
+	previous, restore           app.WindowMode
+	width, height               int
+	lastInput                   time.Time
+	chrome                      spring
+	down                        bool
+	palette                     sleevePalette
+	light, oldLight             paint.ImageOp
+	lightAt                     time.Time
+	track                       string
+	jacket, solo                bool
+	arrival                     time.Time
 }
 
 func (u *UI) toggleTheatre() {
@@ -36,18 +51,19 @@ func (u *UI) toggleTheatre() {
 		return
 	}
 	t.wasOpen, t.priorTab = u.full, u.playerTab
-	u.stage.flow = verseLayout{}
-	u.stage.scrubbing = false
-	u.stage.releaseShift = 0
-	u.detail.magnify = false
+	t.wasQueue, t.priorScroll = u.deck.queue, u.queueScroll
+	t.track = ""
 	t.width, t.height = u.W, u.H
 	t.restore = t.previous
 	t.active = true
-	t.changed = u.g.Now
-	t.selector = spring{}
-	if u.db.TheatreStyle == "press" {
-		t.selector.x = 1
-	}
+	t.down, t.readDrag, t.moved = false, false, false
+	t.lastInput = u.g.Now
+	t.chrome = spring{x: 1}
+	u.stage.flow = verseLayout{}
+	u.stage.scrubbing = false
+	u.stage.releaseShift = 0
+	u.stage.modeAt = time.Time{}
+	u.detail.magnify = false
 	u.full = true
 	u.deck.lift = spring{x: 1}
 	u.deck.openProgress = 1
@@ -60,7 +76,10 @@ func (u *UI) toggleTheatre() {
 	}
 	u.theatreTab("lyrics")
 	if t.window != nil {
-		t.window.Option(app.Fullscreen.Option())
+		t.nativeFull = t.native.enter(t.window)
+		if !t.nativeFull {
+			t.window.Option(app.Fullscreen.Option())
+		}
 	}
 	u.wake()
 }
@@ -70,22 +89,35 @@ func (u *UI) leaveTheatre() {
 		return
 	}
 	t.active = false
+	if u.deck.prints[0].Size().X == 0 || u.imgs.disc.Size().X == 0 {
+		u.preparePrints()
+	}
 	u.full = t.wasOpen
 	u.playerTab = first(t.priorTab, "lyrics")
+	u.queueScroll = t.priorScroll
+	if t.wasQueue {
+		u.deck.queue = true
+		u.deck.slide = queueSlide{motion: spring{x: 1}, progress: 1}
+	}
 	u.deck.drag = queueDrag{}
 	u.detail.magnify = false
 	u.stage.flow = verseLayout{}
 	u.stage.modeAt = time.Time{}
 	u.stage.scrubbing = false
 	u.lyricOffset = -1
+	u.lyricManual = time.Time{}
 	if !u.full {
 		u.deck.openProgress = 0
 		u.deck.lift = spring{}
 	}
-	t.mesh = paint.ImageOp{}
-	t.meshReady = time.Time{}
+	t.light, t.oldLight = paint.ImageOp{}, paint.ImageOp{}
+	t.field = resonance{}
+	t.tiltX, t.tiltY = 0, 0
 	if t.window != nil {
-		if t.restore == app.Maximized {
+		if t.nativeFull {
+			t.native.leave(t.window)
+			t.nativeFull = false
+		} else if t.restore == app.Maximized {
 			t.window.Option(app.Maximized.Option())
 		} else {
 			t.window.Option(app.Windowed.Option(), app.Size(unit.Dp(max(820, t.width)), unit.Dp(max(560, t.height))))
@@ -100,6 +132,7 @@ func (u *UI) theatreTab(tab string) {
 	if tab == "queue" {
 		u.queueScroll = max(0, u.db.Current*62-78)
 	} else {
+		u.imgs.trimBehindPlayer(first(u.now().Cover, u.playArt))
 		u.lyricOffset = -1
 		u.lyricManual = time.Time{}
 		if u.started && !u.preview && u.lyrTrack != ident(u.now()) {
@@ -108,313 +141,336 @@ func (u *UI) theatreTab(tab string) {
 	}
 	u.wake()
 }
-func (u *UI) switchTheatre() {
-	if u.db.TheatreStyle == "press" {
-		u.db.TheatreStyle = "tide"
-	} else {
-		u.db.TheatreStyle = "press"
-	}
-	u.theatre.changed = u.g.Now
-	u.stage.flow = verseLayout{}
-	u.stage.scrubbing = false
-	u.stage.releaseShift = 0
-	u.stage.modeAt = time.Time{}
-	u.detail.magnify = false
-	u.lyricOffset = -1
-	u.lyricManual = time.Time{}
-	u.change()
-}
 
-func (u *UI) isNight() bool { return u.theatre.active && u.db.TheatreStyle != "press" }
 func (u *UI) transportColors() (C, C, C, C, C) {
-	if u.isNight() {
-		return ink, rgb(0xd5e3ed), rgb(0xabf7e4), rgb(0x09202a), rgb(0x183039)
-	}
 	if u.theatre.active {
-		return rgb(0x201d1a), rgb(0x534938), rgb(0xcd3c21), rgb(0xfffaf1), rgb(0xf7f2e9)
+		return ink, alpha(ink, 196), mix(u.theatre.palette.accent, ink, .91), rgb(0x161820), rgb(0x282931)
 	}
 	return fg, sub, accent, ink, side
 }
-func (u *UI) verseFace() textStyle {
-	if u.isNight() {
-		return bodyText
+
+const controlsTimeout = 3 * time.Second
+
+// Register above the player with pass-through, so moving anywhere wakes
+// the chrome without stealing clicks, queue drags or lyric wheel events.
+func (u *UI) theatreActivity(area R) float64 {
+	t := &u.theatre
+	now := u.g.Now
+	if t.lastInput.IsZero() {
+		t.lastInput = now
+		t.chrome = spring{x: 1}
 	}
-	return verseText
+	for {
+		ev, ok := u.g.Event(pointer.Filter{Target: t, Kinds: pointer.Move | pointer.Drag | pointer.Press | pointer.Release | pointer.Cancel | pointer.Scroll})
+		if !ok {
+			break
+		}
+		p := ev.(pointer.Event)
+		x, y := int(p.Position.X/u.scale), int(p.Position.Y/u.scale)
+		switch p.Kind {
+		case pointer.Cancel:
+			t.down, t.readDrag = false, false
+			continue
+		case pointer.Press:
+			t.down = true
+			t.dragY, t.moved = y, false
+			t.readDrag = u.drawer == "" && u.playerTab == "lyrics" && x >= area.x && x < area.x+area.w-13 && y >= area.y && y < area.y+area.h
+			// A touch on the hidden controls only reveals them.
+			if t.chrome.x == 0 {
+				u.blocked = true
+			}
+		case pointer.Release:
+			t.down, t.readDrag = false, false
+		case pointer.Move, pointer.Drag:
+			if p.Kind == pointer.Drag && t.readDrag && (t.moved || y-t.dragY > 5 || t.dragY-y > 5) {
+				u.lyricOffset = max(0, u.lyricOffset+t.dragY-y)
+				t.dragY, t.moved = y, true
+				u.lyricManual = now.Add(4 * time.Second)
+			}
+			t.tiltX = 2*float64(p.Position.X)/float64(max(1, u.g.Constraints.Max.X)) - 1
+			t.tiltY = 2*float64(p.Position.Y)/float64(max(1, u.g.Constraints.Max.Y)) - 1
+		}
+		t.lastInput = now
+	}
+	if u.drawer != "" || t.down || u.deck.drag.active {
+		t.lastInput = now
+	}
+	deadline := t.lastInput.Add(controlsTimeout)
+	if now.Before(deadline) {
+		u.later(deadline)
+		return u.easeSwitch(&t.chrome, true, 42)
+	}
+	return u.easeSwitch(&t.chrome, false, 24)
 }
-func (u *UI) theatreFontSize(area R) int {
-	if u.isNight() {
-		return min(60, max(24, min(area.w/12, area.h/11)))
+func (u *UI) theatreSurface(hidden bool) {
+	c := clip.Rect{Max: u.g.Constraints.Max}.Push(u.g.Ops)
+	defer c.Pop()
+	pass := pointer.PassOp{}.Push(u.g.Ops)
+	event.Op(u.g.Ops, &u.theatre)
+	if hidden {
+		pointer.CursorNone.Add(u.g.Ops)
 	}
-	return min(38, max(19, min(area.w/15, area.h/7)))
+	pass.Pop()
 }
 
 type theatreLayout struct {
-	margin, header, foot int
-	cover, reading, info R
+	margin, header, foot        int
+	cover, reading, info, title R
+	stacked, solo               bool
 }
 
-func theatreGeometry(w, h int, press bool) theatreLayout {
-	m := max(27, min(104, w/21))
-	header := min(115, max(65, h/9))
-	foot := h - min(158, max(102, h/7))
-	bh := foot - header
-	mid := header + bh/2
-	if press {
-		n := min(w*445/1000, bh*87/100)
-		left := m + w/50
-		width := w/2 - left - w/30
-		cut := mid + bh/16
-		return theatreLayout{m, header, foot, R{w*735/1000 - n/2, mid - n/2, n, n}, R{left, cut + 16, width, foot - cut - 30}, R{left, header + 10, width, cut - header - 10}}
+// Keep the sleeve and words clear of the transport even when it's hidden.
+// The title sits across the shoulder of the sleeve, the credits below it.
+func theatreGeometry(w, h int, solo, art bool) theatreLayout {
+	stacked := stackedTheatre(w, h)
+	header := max(44, min(h/11, 96))
+	foot := h - max(76, min(h*13/100, 154))
+	span := min(w, h*194/100)
+	left := (w - span) / 2
+	l := theatreLayout{margin: left + span*6/100, header: header, foot: foot, stacked: stacked, solo: solo}
+	body := foot - header
+	if stacked || solo {
+		space := body
+		if !solo {
+			space = body * 46 / 100
+		}
+		if solo {
+			space -= 76
+		}
+		credit := min(72, max(35, space/8))
+		n := min(w*54/100, space*61/100)
+		if !art {
+			n = 0
+		}
+		under := n / 9
+		tw := min(w*86/100, max(n*17/10, min(840, w*66/100)))
+		th := space - credit - n - under
+		top := header
+		if !art {
+			th = min(210, space-credit)
+			top += (space - credit - th) / 2
+		}
+		l.title = R{(w - tw) / 2, top, tw, th}
+		l.cover = R{(w - n) / 2, top + th, n, n}
+		l.info = R{(w - tw) / 2, top + th + n + under, tw, credit}
+		yp := l.info.y + credit + 6
+		l.reading = R{l.margin, yp, w - 2*l.margin, foot - yp}
+		return l
 	}
-	n := min(w*325/1000, bh*69/100)
-	info := min(118, max(68, bh/6))
-	x := w*26/100 - n/2
-	y := mid - (n+info)/2
-	left := w * 525 / 1000
-	return theatreLayout{m, header, foot, R{x, y, n, n}, R{left, header + bh/20, w - left - m, bh * 9 / 10}, R{x, y + n + 8, n, info}}
+	axis := header + body/2
+	n := min(span*275/1000, h*445/1000)
+	cx := left + span*30/100
+	l.cover = R{cx - n/2, axis - n/2, n, n}
+	x := left + span*58/1000
+	l.title = R{x, header, span * 404 / 1000, axis - n/2 - header - n/45}
+	creditY := axis + n/2 + n/10
+	l.info = R{left + span*136/1000, creditY, span * 33 / 100, min(foot-creditY, h/10)}
+	if !art {
+		l.cover = R{cx, axis, 0, 0}
+		l.title = R{x, axis - body/4, span * 40 / 100, body * 36 / 100}
+		l.info = R{x + span/30, l.title.y + l.title.h, span * 35 / 100, body / 7}
+	}
+	half := body * 46 / 100
+	l.reading = R{left + span*518/1000, axis - half, span * 433 / 1000, 2 * half}
+	return l
 }
+
+func stackedTheatre(w, h int) bool { return w <= h || w < 640 }
+
 func (u *UI) fullscreenPlayer() {
-	l := theatreGeometry(u.W, u.H, !u.isNight())
+	t := &u.theatre
 	u.stage.scrubbing = false
 	song := u.now()
-	art := first(song.Cover, u.playArt)
-	tone := rgb(0x416978)
-	if a := u.imgs.get(art); a != nil && a.tone.A != 0 {
-		tone = a.tone
-	}
-	if u.isNight() {
-		u.tideBackground(l, tone)
-	} else {
-		u.printBackground(l)
-	}
-	u.theatreHead(l)
-	u.theatreDeck(l, song)
-	f := u.anim(u.theatre.changed, 430)
-	dy := (1 - f) * 28
-	off := u.floatBy(0, dy)
-	if u.isNight() {
-		u.nightTitle(l, song)
-	} else {
-		u.printTitle(l, song)
-	}
-	if u.playerTab == "queue" {
-		if u.isNight() {
-			u.platter(l.cover, art, tone)
-		}
-		u.theatreQueue(l)
-	} else {
-		u.platter(l.cover, art, tone)
-		if !u.isNight() {
-			u.pressNeedle(l.cover)
-		}
-		u.theatreReading(l)
-	}
-	off()
-	if f < 1 {
-		shade := rgb(0x0d1b26)
-		if !u.isNight() {
-			shade = rgb(0xf5f0e4)
-		}
-		u.box(R{0, l.header, u.W, l.foot - l.header}, 0, alpha(shade, byte(145*(1-f))))
-	}
-}
-func (u *UI) theatreHead(l theatreLayout) {
-	primary, quiet, mark, contrast, _ := u.transportColors()
-	m, y := l.margin, l.header/2
-	// The two views share the same controls, even on compact screens.
-	if u.isNight() {
-		for j := range 5 {
-			b := []int{10, 19, 27, 17, 9}[j]
-			if u.progress.Playing && !u.db.ReduceMotion {
-				b = 6 + int((float64(b)-2)*(.52+.48*math.Sin(u.progress.Position*5+float64(j))))
+	src := first(song.Cover, u.playArt)
+	a := u.imgs.get(src)
+	hasArt := u.detail.display.Size().X != 0 || a != nil && a.pic.Size().X != 0
+	instrumental := len(u.lines) == 1 && u.lines[0].At < 0 && u.lines[0].Text == "纯音乐"
+	solo := u.playerTab != "queue" && (len(u.lines) == 0 || instrumental)
+	l := theatreGeometry(u.W, u.H, solo, hasArt)
+	if id := ident(song); t.track != id || t.jacket != hasArt || t.solo != solo {
+		if t.track != id {
+			t.field.resetTrack()
+			// The discovery poster and vinyl texture are only used in windowed
+			// views. Recreate them asynchronously when the player closes.
+			u.deck.prints[0], u.imgs.disc = paint.ImageOp{}, paint.ImageOp{}
+			clear(u.types)
+			if u.playerTab == "lyrics" {
+				u.imgs.trimBehindPlayer(src)
 			}
-			u.box(R{m + j*6, y - b/2, 3, b}, 2, mark)
 		}
-		u.typeset(R{m + 41, y - 19, 141, 38}, "AM Hub", 22, ink, true, 1, displayText)
-	} else {
-		u.box(R{m, y - 14, 27, 28}, 1, mark)
-		u.icon(R{m, y - 14, 27, 28}, "audio", 21, contrast)
-		u.typeset(R{m + 38, y - 19, 160, 38}, "AM Hub", 23, primary, true, 1, displayText)
-		u.line(m, l.header-5, u.W-m, l.header-5, primary)
+		t.track, t.jacket, t.solo = id, hasArt, solo
+		t.arrival = u.g.Now
 	}
-	r := R{u.W/2 - 95, y - 20, 190, 40}
-	field := alpha(primary, 22)
-	u.box(r, 21, field)
-	to := 0.
-	if !u.isNight() {
-		to = 1
+	pal := u.sleeveColors(a)
+	opacity := u.theatreActivity(l.reading)
+	t.field.update(u)
+	u.backgroundLight(pal)
+	defer u.theatreSurface(opacity == 0)
+	u.ribbon(false, l)
+	front := hasArt && !l.solo && !l.stacked
+	if !front {
+		u.ribbon(true, l)
 	}
-	v := u.follow(&u.theatre.selector, to, 29, .003)
-	u.box(R{r.x + 4 + int(math.Round(v*91)), r.y + 4, 91, 32}, 17, primary)
-	for j, label := range []string{"潮汐", "唱片志"} {
-		b := R{r.x + 4 + 91*j, r.y + 2, 91, 36}
-		h := u.hot(fmt.Sprint("scene", j), b, "切换全屏风格")
-		c := quiet
-		if float64(j) == to {
-			c = contrast
-		} else if h.over {
-			c = primary
+	// Resolve input before painting the lyric so a drag previews the right line.
+	if opacity > 0 {
+		// Keep the fading header and transport in two shallow layers.
+		// A single layer would allocate a full-screen render target.
+		rec := op.Record(u.g.Ops)
+		u.theatreDeck(l)
+		controls := rec.Stop()
+		rec = op.Record(u.g.Ops)
+		u.theatreHead(l, song)
+		header := rec.Stop()
+		defer func() {
+			for _, part := range []op.CallOp{controls, header} {
+				if opacity < 1 {
+					layer := paint.PushOpacity(u.g.Ops, float32(opacity))
+					part.Add(u.g.Ops)
+					layer.Pop()
+				} else {
+					part.Add(u.g.Ops)
+				}
+			}
+		}()
+	}
+	if f := u.anim(t.arrival, 320); f < 1 {
+		defer u.box(R{0, 0, u.W + 1, u.H + 1}, 0, alpha(rgb(0x0b090d), byte(164*(1-f))))
+	}
+	u.theatreTitle(l, song, hasArt)
+	if hasArt {
+		u.platter(l.cover, src, pal.middle)
+	}
+	if front {
+		u.ribbon(true, l)
+	}
+	u.theatreCredits(l, song)
+	switch {
+	case u.playerTab == "queue":
+		u.theatreQueue(l)
+	case solo:
+		u.theatreEmpty(l, instrumental, opacity)
+	default:
+		u.readingTab(l.reading, -1, u.lyricsPane)
+		if u.lyricSynced && u.g.Now.Before(u.lyricManual) {
+			// Reuse the gap below the verses, not the last visible line.
+			if opacity > 0 {
+				r := l.reading
+				where := R{r.x + (r.w-116)/2, r.y + r.h + 6, 116, 34}
+				if where.y+where.h > l.foot {
+					where = R{(u.W - 116) / 2, min(57, l.header/2) - 17, 116, 34}
+				}
+				layer := paint.PushOpacity(u.g.Ops, float32(opacity))
+				u.theatreAction("sceneFollow", where, "回到当前行", func() { u.lyricManual = time.Time{}; u.lyricOffset = -1 })
+				layer.Pop()
+			}
 		}
-		u.icon(R{b.x + 10, b.y, 21, b.h}, []string{"audio", "disc"}[j], 17, c)
-		u.text(R{b.x + 29, b.y - 1, 54, b.h}, label, 13, c, true, 1)
-		if h.clicked && float64(j) != to {
-			u.intent = u.switchTheatre
-		}
 	}
-	end := u.W - m
-	u.button("endFull", R{end - 36, y - 21, 43, 42}, "windowed", "退出全屏 · Esc", 27, primary, u.leaveTheatre)
-	qcol := quiet
-	if u.playerTab == "queue" {
-		qcol = mark
+	if opacity < .02 {
+		u.tip = ""
 	}
-	u.button("sceneQueue", R{end - 90, y - 21, 42, 42}, "list", "播放队列 · Ctrl+Q", 26, qcol, func() {
-		if u.playerTab == "queue" {
+
+	u.blocked = false
+}
+
+func (u *UI) theatreHead(l theatreLayout, song T) {
+	edge := min(65, max(18, u.W/30))
+	y := min(l.header/2, 57)
+	c := alpha(ink, 205)
+	r := R{edge - 10, y - 21, 42, 42}
+	u.button("endFull", r, "windowed", "退出全屏 · Esc", 27, c, u.leaveTheatre)
+	x := u.W - edge + 10
+	queue := u.playerTab == "queue"
+	if queue {
+		u.box(R{x - 42, y - 21, 42, 42}, 21, alpha(ink, 32))
+	}
+	u.button("sceneQueue", R{x - 42, y - 21, 42, 42}, "list", "播放队列 · Ctrl+Q", 24, c, func() {
+		if queue {
 			u.theatreTab("lyrics")
 		} else {
 			u.theatreTab("queue")
 		}
 	})
-	u.button("sceneOptions", R{end - 140, y - 21, 42, 42}, "options", "歌词设置", 22, quiet, func() { u.pop("lyrics") })
-	if u.now().Title != "" {
-		u.button("sceneMenu", R{end - 187, y - 21, 42, 42}, "more", "歌曲菜单", 22, quiet, func() { u.trackMenu(u.now()) })
+	u.button("sceneOptions", R{x - 94, y - 21, 42, 42}, "options", "歌词设置", 21, c, func() { u.pop("lyrics") })
+	if song.Title != "" {
+		u.button("sceneMenu", R{x - 146, y - 21, 42, 42}, "more", "歌曲菜单", 22, c, func() { u.trackMenu(song) })
+	}
+	c = alpha(ink, 196)
+	x, y = edge+42, y-21
+	if song.Title != "" {
+		icon, tip := "heart", "喜欢"
+		if u.hearts[ident(song)] {
+			icon, tip = "liked", "取消喜欢"
+		}
+		u.button("stageFav", R{x, y, 42, 42}, icon, tip, 21, c, func() { u.like(song) })
+	}
+	u.button("sceneQuality", R{x + 44, y, 42, 42}, "audio", "播放音质与输出", 20, c, func() { u.pop("sound") })
+	if !u.db.Exclusive {
+		b := R{x + 88, y, 42, 42}
+		if u.db.AutoMix {
+			u.box(b, 21, alpha(ink, 25))
+		}
+		u.button("sceneMix", b, "automix", "智能混音", 21, c, u.toggleMix)
 	}
 }
 
-func (u *UI) theatreDeck(l theatreLayout, t T) {
-	primary, quiet, mark, _, _ := u.transportColors()
+func (u *UI) theatreDeck(l theatreLayout) {
 	m := l.margin
 	width := u.W - 2*m
-	y := l.foot
-	u.seek(R{m, y, width, 40}, true)
-	cy := y + (u.H-y+29)/2
-	if u.H-y >= 118 {
-		cy += 3
+	cy := (u.H + l.foot) / 2
+	vw := max(94, min(155, width/7))
+	controls := max(244, min(310, width*30/100))
+	if width < 710 {
+		vw = 34
 	}
-	centerW := min(374, max(260, width*34/100))
-	u.controls(R{(u.W - centerW) / 2, cy - 31, centerW, 62}, true)
-	col := quiet
-	liked := "heart"
-	if u.hearts[ident(t)] {
-		liked = "liked"
-		col = mark
+	if width < 540 {
+		u.seek(R{m, l.foot - 5, width, 28}, true)
+		cy += 13
+		u.controls(R{m, cy - 30, controls, 60}, true)
+	} else {
+		u.controls(R{m, cy - 30, controls, 60}, true)
+		u.seek(R{m + controls + 10, cy - 13, width - controls - vw - 32, 26}, true)
 	}
-	if t.Title != "" {
-		u.button("stageFav", R{m - 7, cy - 21, 42, 42}, liked, "喜欢", 25, col, func() { u.like(t) })
-	}
-	badge := R{m + 47, cy - 19, (width-centerW)/2 - 64, 38}
-	h := u.hot("sceneQuality", badge, "播放音质与输出")
-	if h.clicked {
-		u.intent = func() { u.pop("sound") }
-	}
-	u.icon(R{badge.x, badge.y, 23, 38}, "audio", 20, quiet)
-	name := u.shortSignal()
-	if badge.w >= 207 && u.started && !u.progress.Mixing {
-		name = first(u.caption(t), name)
-	}
-	u.text(R{badge.x + 29, badge.y, badge.w - 30, badge.h}, name, 13, mix(quiet, primary, u.hover(h)), true)
-	vw := min(172, (width-centerW)/2-77)
-	if vw < 80 {
-		vw = 40
-	}
-	edge := u.W - m
-	u.volume(R{edge - vw, cy - 19, vw, 38})
-	if !u.db.Exclusive {
-		c := quiet
-		if u.db.AutoMix {
-			c = mark
-		}
-		if width-centerW > 580 {
-			a := R{edge - vw - 116, cy - 18, 97, 36}
-			hot := u.hot("sceneMix", a, "智能混音")
-			if hot.clicked {
-				u.intent = u.toggleMix
-			}
-			if u.db.AutoMix || hot.over {
-				u.box(a, 18, alpha(c, 27))
-			}
-			u.icon(R{a.x + 7, a.y, 25, 36}, "audio", 19, c)
-			u.text(R{a.x + 34, a.y, 60, 36}, "AutoMix", 13, c, true)
-		} else {
-			u.button("sceneMix", R{edge - vw - 48, cy - 20, 39, 40}, "mix", "智能混音", 21, c, u.toggleMix)
-		}
-	}
+	u.volume(R{u.W - m - vw, cy - 19, vw, 38})
 }
-
-func (u *UI) nightTitle(l theatreLayout, t T) {
-	r := l.info
-	s := min(36, max(19, r.w/14))
-	u.mediaText(R{r.x, r.y + r.h/2 - s - 7, r.w, s + 12}, first(t.Title, tr("未在播放")), s, ink, true)
-	u.mediaText(R{r.x, r.y + r.h/2 + 9, r.w, 28}, first(t.Artist, t.Album), min(20, max(14, s*6/10)), rgb(0xbacbd0), false)
-}
-func (u *UI) printTitle(l theatreLayout, t T) {
-	r := l.info
-	c := rgb(0xc13c22)
-	line := min(42, r.h/6)
-	pos := max(0, u.db.Current+1)
-	u.text(R{r.x, r.y, 115, line}, fmt.Sprintf("NO.  %02d   /   %02d", pos, len(u.db.Queue)), 13, c, true)
-	u.mediaText(R{r.x + 118, r.y, r.w - 118, line}, t.Album, 13, sub, true, 2)
-	label := first(t.Title, tr("未在播放"))
-	size := min(94, r.w/6, r.h*36/100)
-	units := 0.
-	for _, ch := range label {
-		if ch < 128 {
-			units += .56
-		} else {
-			units++
-		}
+func (u *UI) theatreEmpty(l theatreLayout, instrumental bool, opacity float64) {
+	msg := first(u.lyrMsg, "暂无歌词")
+	empty := u.now().Title == ""
+	if instrumental {
+		msg = "纯音乐"
 	}
-	if units*float64(size) > float64(r.w) {
-		size = min(size, max(25, min((r.h-line-55)/3, int(1.68*float64(r.w)/units))))
+	if empty {
+		msg = "选择一首歌，开始聆听"
 	}
-	space := min(56, max(36, r.h/5))
-	u.rawTypeset(R{r.x - 2, r.y + line, r.w + 2, r.h - line - space}, label, size, fg, true, 2, displayText)
-	u.rawTypeset(R{r.x, r.y + r.h - space - 6, r.w, space}, t.Artist, min(32, max(18, space*6/10)), c, false, 1, figureText)
-	u.line(r.x, r.y+r.h+5, r.x+r.w, r.y+r.h+5, fg)
-}
-func (u *UI) theatreReading(l theatreLayout) {
-	area := l.reading
-	primary, quiet, mark, _, _ := u.transportColors()
-	if len(u.lines) > 0 {
-		u.readingTab(area, -1, u.lyricsPane)
-		if u.lyricSynced && u.g.Now.Before(u.lyricManual) {
-			u.pill("sceneFollow", R{area.x + area.w - 124, area.y + area.h - 40, 112, 35}, "", "回到当前行", true, func() { u.lyricManual = time.Time{}; u.lyricOffset = -1 })
-		}
+	r := l.reading
+	u.text(R{r.x, r.y, r.w, 26}, msg, 15, alpha(ink, 165), false, 1)
+	if opacity == 0 || instrumental || (!empty && (u.preview || strings.Contains(msg, "正在"))) {
 		return
 	}
-	t := u.now()
-	cy := area.y + area.h/2
-	line := first(u.lyrMsg, "暂无歌词")
-	if t.Title == "" {
-		line = "选择一首歌，开始聆听"
+	label := "重新匹配"
+	fn := func() { u.loadLyrics(true) }
+	if empty {
+		label = "浏览音乐"
+		fn = func() { u.leaveTheatre(); u.full = false }
 	}
-	if u.isNight() && t.Title != "" && t.Album != "" && t.Title != t.Album {
-		u.rawTypeset(R{area.x, cy - 119, area.w, 110}, t.Album, min(area.w/12, 48), primary, true, 2, displayText)
-	}
-	u.text(R{area.x, cy - 3, area.w, 30}, line, 16, quiet, true)
-	if t.Title == "" || (!u.preview && !strings.Contains(line, "正在")) {
-		label := "重新匹配"
-		fn := func() { u.loadLyrics(true) }
-		if t.Title == "" {
-			label = "浏览音乐"
-			fn = func() { u.leaveTheatre(); u.full = false }
-		}
-		r := R{area.x, cy + 36, 112, 36}
-		if u.hot("sceneFind", r, label).clicked {
-			u.intent = fn
-		}
-		u.text(r, label+"   →", 15, mark, true)
+	defer paint.PushOpacity(u.g.Ops, float32(opacity)).Pop()
+	u.theatreAction("sceneFind", R{u.W/2 - 58, r.y + 29, 116, 34}, label, fn)
+}
+
+func (u *UI) theatreAction(id string, r R, label string, fn func()) {
+	h := u.hot(id, r, label)
+	u.box(r, r.h/2, alpha(ink, byte(22+18*u.hover(h))))
+	u.text(r, label, 14, alpha(ink, 225), true, 1)
+	if h.clicked {
+		u.intent = fn
 	}
 }
 func (u *UI) theatreQueue(l theatreLayout) {
 	r := l.reading
-	if !u.isNight() {
-		r = R{u.W/2 + 26, l.header + 23, u.W/2 - l.margin - 26, l.foot - l.header - 46}
+	u.rawTypeset(R{r.x, r.y, r.w - 58, 46}, tr(fmt.Sprintf("播放队列    %d", len(u.db.Queue))), 21, ink, true, 1, bodyText)
+	if opacity := u.theatre.chrome.x; opacity > 0 {
+		layer := paint.PushOpacity(u.g.Ops, float32(opacity))
+		u.button("sceneQueueClose", R{r.x + r.w - 42, r.y + 2, 42, 42}, "close", "收起队列", 20, alpha(ink, 190), func() { u.theatreTab("lyrics") })
+		layer.Pop()
 	}
-	u.box(r, 21, rgb(0xfaf8f4))
-	u.text(R{r.x + 24, r.y + 10, r.w - 90, 44}, fmt.Sprintf("播放队列    %d", len(u.db.Queue)), 19, fg, true)
-	u.button("sceneQueueClose", R{r.x + r.w - 51, r.y + 11, 40, 40}, "close", "收起队列", 21, fg, func() { u.theatreTab("lyrics") })
-	u.queuePanel(R{r.x + 17, r.y + 62, r.w - 34, r.h - 80})
-	if !u.isNight() {
-		u.theatreReading(l)
-	}
+	u.queuePanel(R{r.x, r.y + 54, r.w, r.h - 54})
 }

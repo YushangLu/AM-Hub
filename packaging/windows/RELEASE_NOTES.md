@@ -1,43 +1,33 @@
-# AM Hub v2026.12.21.1 · Windows x64
+# AM Hub v2026.12.23.1 · Windows x64
 
-本次修复英文界面遮挡、详情页大图加载失败和最小化后播放中断。无需更改现有设置。以下文件路径均相对于源码根目录。
+按 **F11** 进入沉浸式播放，按 **Esc** 恢复原来窗口的大小、位置和最大化状态。静置约 3 秒后，播放和退出控件一起淡出。移动鼠标、触摸或按键即可唤回。
 
 Windows 10/11 x64 用户可以选择离线安装程序（需管理员权限）或便携版 ZIP（解压后运行 `AM Hub\AM Hub.exe`）。两个版本均包含运行组件。安装程序未做商业代码签名，运行前请使用 `SHA256SUMS.txt` 核对下载文件。安装步骤和账户要求见 `INSTALL.txt`。
 
-## 英文界面和控件遮挡
+## 播放与歌词
 
-- `internal/locale/english.go`、`internal/locale/locale.go` 补齐分类、年代、曲风、下载进度、音频输出和连接提示的英文。拆开翻译含多个状态的提示，保留歌曲、歌手、用户歌单名和路径原文。
-- `controls.go`、`state.go` 在切换语言时刷新当前在线页面。前进或后退到旧页面时再按新语言加载，保留原曲库地区。
-- `draw.go`、`browse.go`、`controls.go` 改为按实际文字宽度分配空间，为搜索快捷键、下载页状态圆点、按钮和图标预留位置。按钮放不下时先缩小字号、隐藏图标，仍放不下时悬停可查看完整文字。
-- `editorial.go`、`home.go`、`library.go` 修正推荐区、榜单标题与地区标签间距。`listening.go`、`stage.go`、`panels.go` 调整播放队列、歌词页签和面板中的文字布局。
+- 光带从当前封面取色，随实际播放的低频、高频和节奏缓慢起伏。去掉叠加噪点，强拍经过平滑处理。可通过已有的“减少动效”设置关闭动态效果。
+- 当前歌词沿字形渐变高亮。增强 LRC 和带时间的 TTML 片段使用原始词时间，只有行时间的歌词按行估算。滚轮或拖动可以浏览，点击可定位，约 4 秒后恢复跟唱。
+- 中英文歌名、换行歌词和双语译文按实际字形排版。中文和英文主歌词优先使用本机安装的方正姚体和 Century Gothic Bold，缺少字体时自动回退。无需安装额外字体。
 
-## 专辑、播放列表和歌手大图
+## 代码和设置
 
-- `internal/catalog/resources.go`、`internal/catalog/editorial.go` 统一解析图片地址，兼容大小写混用的转义占位符。主图地址缺失时尝试编辑方提供的方图、订阅封面或歌手大图。
-- `art.go`、`sleeve.go` 保留地址中的转义路径、复合后缀和查询参数。常规图片失败时尝试 512 像素版本和 400 像素 JPEG。高清图增加 1200 像素 JPEG 备选。遇到限流即停止本轮请求，停留在页面时约一分钟后重试。取消已淘汰的请求，避免旧结果覆盖新图。
-- `main.go` 避免同一画面中的图片互相挤出缓存。`state.go`、`transitions.go`、`library.go`、`playlist_art.go` 保留入口卡片的图，详情缺图时优先复用，再从本页专辑或歌曲中选取替代封面。私人歌单继续使用独立的会话缓存。
+| 文件 | 变更 |
+| --- | --- |
+| internal/desktop 下的 fullscreen_windows.go、fullscreen_other.go、run.go、theatre.go | 全屏切换、窗口恢复、控件淡出和输入处理，移除程序内置的 99 MiB Go 内存软上限。 |
+| theatre_art.go、resonance.go、stage.go、listening.go | 封面取色、曲线分层与阻尼、播放控制和歌词滚动。 |
+| theatre_type.go、theatre_ink.go、draw.go、motion.go、internal/locale/english.go | 字体选择、长句排版、动态高光和英文提示。 |
+| renderer_windows.go、art.go、sleeve.go、playlist_art.go | 复用绘制资源，释放闲置缓存。接电且未开启节电模式时创建图形设备优先选高性能适配器，可能增加独显功耗。电池供电启动时使用系统默认适配器。 |
+| internal/player 下的 player.go、levels.go、lyrics.go、lyric_source.go | 从已有音频流提取能量，按播放时钟驱动画面，保留词时间及缓存。 |
 
-## 最小化后停止切歌
+## 验证与限制
 
-- `main.go` 过去只在绘制窗口时处理歌曲结束、下一首载入和 AutoMix 交接。Windows 最小化后可能暂停绘制，导致队列停在上一首。现在播放、缓冲或等待保存期间，如没有新画面，事件循环会按约 120 毫秒的间隔继续处理这些工作。前台和后台使用同一套切歌逻辑，避免恢复窗口时重复处理曲尾。
-- 播放或缓冲期间不触发五分钟空闲断开。无需修改语言、自动混音、循环、系统电源或后台权限设置，也无需清空封面缓存。
-
-## 验证范围
-
-Windows x64 上 `go vet` 通过。全套回归中 97 项顶层测试通过，14 项可选测试跳过，0 项失败。另用英文配置单独启动根目录的测试程序，确认能够加载公开封面并正常退出。`--check-window` 首帧检查和 `--check-media` 的 AAC、ALAC 读取及跳转检查均通过，媒体自检使用本机 FFmpeg 和 FFprobe。
-
-- `locale_test.go` 检查英文状态及重点控件在 820、902、1040、1320 逻辑像素宽度和 100%、125%、150%、200% 缩放下的布局。
-- `art_test.go`、`internal/catalog/artwork_test.go` 覆盖图片地址、请求失败、损坏图片、缓存与详情回退。另用公开曲库中的 Coldplay、Parachutes 和 Coldplay Essentials 检查三类图片。
-- `background_test.go`、`background_windows_test.go` 使用隔离配置检查无绘制时的队列推进和保存，并通过本地静音音轨验证顺序播放与 Windows 最小化时的 AutoMix 交接。最后一轮每秒采样一次，30 次均处于最小化状态，观察期间没有新画面，队列从第一首推进到第三首。未使用个人账号长时间播放订阅整曲，未模拟系统睡眠或断网。
+Windows 2560×1440、150% 缩放下验证了普通窗口和最大化窗口的进入、退出与恢复，以及本地音频播放。101 项测试通过，18 项条件测试跳过。触控通过模拟输入验证。双语曲目控件隐藏后，主进程专用工作集约 152–155 MB，切换时更高。没有设置 150 MB 硬上限，实际占用受封面尺寸、字体和显卡驱动影响。
 
 ## Windows release
 
-Choose the offline installer (administrator access required) or extract the portable ZIP and run `AM Hub\AM Hub.exe` on Windows 10/11 x64. Both include the runtime components. The installer is unsigned. Verify your download against `SHA256SUMS.txt` before running it. No settings changes or cache reset are needed.
+Press **F11** to open the immersive player and **Esc** to restore the previous window. The artwork sets the palette and the music drives the ribbons. Move the mouse, touch the screen or press a key to reveal the controls. Scroll or drag to browse lyrics. Highlights follow word timings when available and use line timing otherwise.
 
-- **English UI.** Added translations for categories, download progress and playback status. Online pages refresh after a language change. Headings, status badges, search hints and playback tabs now use measured text widths.
-- **Artwork.** Fixed encoded artwork URLs and compound file suffixes. Added alternative image sizes, retries and fallback to the original card or related collection artwork. Private playlists keep their session-scoped cache.
-- **Background playback.** Queue advancement, pending loads, AutoMix handoffs and saving can continue when Windows stops drawing the window. Active playback and buffering prevent the idle disconnect.
+The built-in 99 MiB Go memory limit has been removed. Memory usage can exceed 150 MB. On AC power, the app may use a dedicated GPU when battery saver is off.
 
-Checks covered four widths and four scale factors, public catalog art, simulated image failures and silent local tracks with no frames or a minimized window. Long-running subscriber playback was outside this test.
-
-[本次源码变更 / Full changelog](https://github.com/YushangLu/AM-Hub/compare/v2026.12.21...v2026.12.21.1)
+[完整更新说明 / Full update notes](https://github.com/YushangLu/AM-Hub/blob/v2026.12.23.1/docs/releases/v2026.12.23.1.md) · [本次源码变更 / Compare](https://github.com/YushangLu/AM-Hub/compare/v2026.12.21.1...v2026.12.23.1)

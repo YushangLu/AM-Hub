@@ -91,6 +91,10 @@ func (u *UI) controls(r R, large bool) {
 		u.change()
 		u.notify([]string{"循环已关闭", "列表循环", "单曲循环"}[u.db.Repeat])
 	})
+	if u.theatre.active && u.db.Repeat > 0 {
+		r := at(2)
+		u.box(R{r.x + r.w/2 - 2, r.y + r.h - 4, 4, 4}, 2, ink)
+	}
 	k = "play"
 	if u.progress.Playing || u.progress.Loading {
 		k = "pause"
@@ -449,6 +453,13 @@ func (u *UI) queueSheet() {
 	u.queuePanel(R{xx + 16, 84, width - 21, r.h - 84})
 }
 func (u *UI) queuePanel(r R) {
+	fg, sub, dim, accent, raised, base := fg, sub, dim, accent, raised, base
+	nowFill := mix(side, accent, .085)
+	if u.theatre.active {
+		fg, sub, dim, accent = ink, alpha(ink, 177), alpha(ink, 105), ink
+		raised, base, nowFill = rgb(0x303038), alpha(ink, 17), alpha(ink, 31)
+	}
+
 	if len(u.db.Queue) == 0 {
 		u.icon(r.move(0, -36), "list", 55, dim)
 		u.text(r.move(0, 17), "队列还是空的", 18, fg, true, 1)
@@ -480,7 +491,7 @@ func (u *UI) queuePanel(r R) {
 				u.box(row, 9, raised)
 			} else if j == u.db.Current {
 				c = accent
-				u.box(row, 9, mix(side, accent, .085))
+				u.box(row, 9, nowFill)
 			} else if hover {
 				u.box(row, 9, base)
 			}

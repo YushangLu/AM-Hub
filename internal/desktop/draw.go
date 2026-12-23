@@ -75,6 +75,18 @@ var glyphs = map[string][]byte{
 
 // Some local CJK subsets omit U+0020. The text shaper keeps a
 // trailing space in the preceding script run, so require both glyphs.
+type spacedCmap struct {
+	gt.Cmap
+	blank gt.GID
+}
+
+func (c spacedCmap) Lookup(r rune) (gt.GID, bool) {
+	if r == ' ' {
+		return c.blank, true
+	}
+	return c.Cmap.Lookup(r)
+}
+
 type weightedSerif struct{ source font.Face }
 
 func (f weightedSerif) Face() *gt.Face {
@@ -82,6 +94,30 @@ func (f weightedSerif) Face() *gt.Face {
 	face.SetVariations([]gt.Variation{{Tag: ot.MustNewTag("wght"), Value: 850}})
 	return face
 }
+
+// Only the first font in a Windows collection is used. Read its tables
+// directly from the file to avoid keeping an extra copy of each TTC in RAM.
+type localFace struct{ data *gt.Font }
+
+func (f localFace) Face() *gt.Face { return &gt.Face{Font: f.data} }
+
+func readLocalFace(name string) (font.FontFace, bool) {
+	file, err := os.Open(name)
+	if err != nil {
+		return font.FontFace{}, false
+	}
+	defer file.Close()
+	list, err := ot.NewLoaders(file)
+	if err != nil || len(list) == 0 {
+		return font.FontFace{}, false
+	}
+	data, err := gt.NewFont(list[0])
+	if err != nil {
+		return font.FontFace{}, false
+	}
+	return font.FontFace{Font: opentype.DescriptionToFont(data.Describe()), Face: localFace{data}}, true
+}
+
 func theme() *material.Theme {
 	th := material.NewTheme()
 	th.Fg = fg
@@ -89,36 +125,36 @@ func theme() *material.Theme {
 	th.ContrastBg = accent
 	th.ContrastFg = ink
 	var faces []font.FontFace
+	hasChinese := false
 	add := func(group string, files ...string) {
 		for _, f := range files {
-			data, e := os.ReadFile(f)
-			if e != nil {
+			v, ok := readLocalFace(f)
+			if !ok {
 				continue
 			}
-			col, e := opentype.ParseCollection(data)
-			if e != nil {
-				continue
-			}
-			for j, v := range col {
-				if j > 0 {
-					break
-				}
-				if group == "Song" || group == "Chinese" {
-					face := v.Face.Face()
-					if id, ok := face.NominalGlyph(' '); !ok || id == 0 {
+			if group == "Song" || group == "Chinese" {
+				face := v.Face.Face()
+				if id, ok := face.NominalGlyph(' '); !ok || id == 0 {
+					// A compact static Song face may only contain an ideographic
+					// blank. Reuse it for trailing CJK spaces instead of loading an
+					// entire second variable font and its variation tables.
+					blank, ok := face.NominalGlyph('　')
+					if group != "Song" || !ok || blank == 0 {
 						continue
 					}
-					if id, ok := face.NominalGlyph('日'); !ok || id == 0 {
-						continue
-					}
-					if group == "Song" && strings.HasSuffix(f, "-VF.ttf") {
-						v.Face = weightedSerif{v.Face}
-						v.Font.Weight = font.Bold
-					}
+					face.Font.Cmap = spacedCmap{face.Font.Cmap, blank}
 				}
-				v.Font.Typeface = font.Typeface(group)
-				faces = append(faces, v)
+				if id, ok := face.NominalGlyph('日'); !ok || id == 0 {
+					continue
+				}
+				if group == "Song" && strings.HasSuffix(f, "-VF.ttf") {
+					v.Face = weightedSerif{v.Face}
+					v.Font.Weight = font.Bold
+				}
 			}
+			v.Font.Typeface = font.Typeface(group)
+			faces = append(faces, v)
+			hasChinese = hasChinese || group == "Chinese"
 		}
 	}
 	var lat, cn string
@@ -128,6 +164,10 @@ func theme() *material.Theme {
 		add("Latin", p+"segoeui.ttf", p+"segoeuib.ttf", p+"seguisb.ttf")
 		lat = "Latin"
 		add("Book", p+"georgia.ttf", p+"georgiab.ttf", p+"georgiai.ttf")
+		// Resolve locally installed faces only. Keep the existing serif
+		// families in the fallback chain for other languages and editions.
+		add("Lyrical", p+"GOTHICB.TTF")
+		add("Yao", p+"FZYTK.TTF")
 		for _, name := range []string{"Source Han Serif SC Heavy (TrueType).ttf", "NotoSerifSC-VF.ttf", "STSONG.TTF", "simsun.ttc"} {
 			n := len(faces)
 			add("Song", p+name)
@@ -148,7 +188,7 @@ func theme() *material.Theme {
 		lat = "DejaVu Sans"
 		cn = "Noto Sans CJK SC"
 	}
-	if len(faces) >= 8 {
+	if hasChinese && len(faces) >= 8 {
 		th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(faces))
 	} else if len(faces) > 0 {
 		th.Shaper = text.NewShaper(text.WithCollection(faces))
@@ -589,7 +629,11 @@ func (u *UI) press(h *hit) float64 {
 func (u *UI) button(id string, r R, k, tip string, sz int, c C, fn func()) {
 	h := u.hot(id, r, tip)
 	if a := u.hover(h); a > 0 {
-		u.box(r, r.h/2, alpha(fg, byte(22*a)))
+		hoverColor := fg
+		if u.theatre.active && !u.overlay {
+			hoverColor = ink
+		}
+		u.box(r, r.h/2, alpha(hoverColor, byte(22*a)))
 		if c == sub || c == dim {
 			c = fg
 		}
@@ -658,7 +702,7 @@ func (u *UI) bar(id string, r R, f float64, fn func(float64), c C) {
 	thick := 4 + int(math.Round(2*strength))
 	b := R{r.x, r.y + (r.h-thick)/2, r.w, thick}
 	rail := fg
-	if u.isNight() {
+	if u.theatre.active && !u.overlay {
 		rail = ink
 	}
 	u.box(b, 4, alpha(rail, 48))
@@ -695,6 +739,10 @@ func (u *UI) scroll(id string, r R, offset *int, limit int, content func(int)) {
 			d := float64(ev.(pointer.Event).Scroll.Y / u.scale)
 			if d == 0 {
 				continue
+			}
+			if u.theatre.active {
+				u.theatre.lastInput = u.g.Now
+				u.nextFrame()
 			}
 			if (h.goal-h.scrollMotion.x)*d < 0 {
 				h.goal = h.scrollMotion.x
@@ -769,7 +817,14 @@ func (u *UI) scroll(id string, r R, offset *int, limit int, content func(int)) {
 		strength = 1
 	}
 	width := 4 + int(3*strength)
-	u.box(R{r.x + r.w - 3 - width, r.y + (r.h-bh)*(*offset)/maxScroll, width, bh}, 4, alpha(fg, byte(45+72*strength)))
+	color := alpha(fg, byte(45+72*strength))
+	if u.theatre.active && !u.overlay {
+		if id == "lyric" && !h.held && !h.over {
+			return
+		}
+		color = alpha(ink, byte((50+65*strength)*u.theatre.chrome.x))
+	}
+	u.box(R{r.x + r.w - 3 - width, r.y + (r.h-bh)*(*offset)/maxScroll, width, bh}, 4, color)
 }
 func (u *UI) editor(id string, r R, e *widget.Editor, hint string, submit func()) {
 	g := u.g

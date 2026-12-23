@@ -64,7 +64,11 @@ func (u *UI) trimPlaylistCovers() {
 			p.drop(id)
 		}
 	}
-	for len(p.items) > 40 {
+	limit := 40
+	if u.theatre.active {
+		limit = 6
+	}
+	for len(p.items) > limit {
 		oldest, seen := "", u.frame
 		for id, x := range p.items {
 			if x.seen < seen {

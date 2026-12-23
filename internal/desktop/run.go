@@ -22,7 +22,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"strings"
 	"time"
 )
@@ -101,11 +100,10 @@ func Run() {
 		return
 	}
 	checkWindow := len(os.Args) == 2 && os.Args[1] == "--check-window"
-	if os.Getenv("GOMEMLIMIT") == "" {
-		debug.SetMemoryLimit(99 << 20)
-	}
 	go func() {
 		w := new(app.Window)
+		var renderer windowRenderer
+		renderer.configure(w)
 		w.Option(app.Title("AM Hub"), app.Size(unit.Dp(1320), unit.Dp(848)), app.MinSize(unit.Dp(820), unit.Dp(560)))
 		dir := dataPath()
 		if checkWindow {
@@ -128,7 +126,10 @@ func Run() {
 		var ops op.Ops
 		u.runEvents(w.Event, func(ev event.Event) {
 			switch e := ev.(type) {
+			case app.ViewEvent:
+				u.theatre.native.view(e)
 			case app.DestroyEvent:
+				renderer.close()
 				u.shutdown()
 				if checkWindow {
 					os.RemoveAll(dir)
@@ -155,7 +156,11 @@ func Run() {
 			case app.FrameEvent:
 				g := app.NewContext(&ops, e)
 				u.draw(g)
-				e.Frame(g.Ops)
+				if err := renderer.frame(u, e, g.Ops); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					w.Perform(system.ActionClose)
+					return
+				}
 				if checkWindow && !rendered {
 					rendered = true
 					fmt.Println("AM Hub first frame rendered")
@@ -243,6 +248,9 @@ func (u *UI) keys() {
 		if e.State != key.Press {
 			continue
 		}
+		if u.theatre.active {
+			u.theatre.lastInput = g.Now
+		}
 		switch e.Name {
 		case key.NameF11:
 			if u.drawer == "" {
@@ -252,11 +260,7 @@ func (u *UI) keys() {
 			if u.drawer != "" {
 				u.backPop()
 			} else if u.theatre.active {
-				if u.playerTab == "queue" {
-					u.theatreTab("lyrics")
-				} else {
-					u.leaveTheatre()
-				}
+				u.leaveTheatre()
 			} else if u.deck.queue {
 				u.showQueue(false)
 			} else if u.full {
@@ -295,11 +299,14 @@ func (u *UI) keys() {
 	for {
 		e, ok := g.Event(key.Filter{Name: key.NameSpace}, key.Filter{Name: key.NameLeftArrow, Optional: key.ModShift}, key.Filter{Name: key.NameRightArrow, Optional: key.ModShift}, key.Filter{Name: "L", Required: key.ModCtrl}, key.Filter{Name: "Q", Required: key.ModCtrl}, key.Filter{Name: "S", Required: key.ModCtrl})
 		if !ok {
-			return
+			break
 		}
 		k := e.(key.Event)
 		if k.State != key.Press {
 			continue
+		}
+		if u.theatre.active {
+			u.theatre.lastInput = g.Now
 		}
 		switch k.Name {
 		case key.NameSpace:
@@ -344,6 +351,18 @@ func (u *UI) keys() {
 			}
 		}
 		u.wake()
+	}
+	if u.theatre.active {
+		// The unnamed filter only receives otherwise unbound keys.
+		for {
+			ev, ok := g.Event(key.Filter{Optional: ^key.Modifiers(0)})
+			if !ok {
+				break
+			}
+			if ev.(key.Event).State == key.Press {
+				u.theatre.lastInput = g.Now
+			}
+		}
 	}
 }
 func (u *UI) draw(g layout.Context) {
@@ -414,6 +433,19 @@ func (u *UI) updatePlayback() {
 		u.promoteMix()
 	}
 	u.planMix()
+	// The background event pump has no drawing context. Don't keep sampling
+	// a hidden window, or analyse a preloaded track until it joins the mix.
+	if u.theatre.active || u.theatre.listening {
+		on := u.theatre.active && !u.minimized && u.g.Ops != nil && !u.db.ReduceMotion
+		u.audio.Visualize(on)
+		u.theatre.listening = on
+		if m := u.transition; m != nil {
+			m.audio.Visualize(on && u.progress.Mixing)
+			if on && u.progress.Mixing {
+				u.progress.Levels = u.progress.Levels.Mix(m.audio.State().Levels, 1)
+			}
+		}
+	}
 	if u.started && u.remember && u.progress.Playing {
 		u.remember = false
 		u.db.Recent = front(u.db.Recent, u.now())

@@ -65,26 +65,89 @@ func TestTheatreActions(t *testing.T) {
 	}
 	press(key.NameEscape, 0)
 	press(key.NameF11, 0)
-	if !u.theatre.active || !u.isNight() || !u.full {
+	if !u.theatre.active || !u.full {
 		t.Fatal("F11 did not open the theatre")
 	}
-	tap("scene1")
-	if u.isNight() || u.db.TheatreStyle != "press" || u.db.Current != 0 || u.db.Vinyl {
-		t.Fatal("switch changed the queue or the windowed player")
+	if u.hits["scene1"] != nil {
+		t.Fatal("obsolete style selector")
 	}
+	checkChrome := func(visible bool) {
+		t.Helper()
+		for _, id := range []string{"toggle", "endFull", "barseek", "sceneQueue", "prev", "next", "volume"} {
+			h := u.hits[id]
+			if (h != nil && h.frame == u.frame) != visible {
+				t.Errorf("%s active after reveal=%t", id, visible)
+			}
+		}
+	}
+	checkChrome(true)
+	frame(3400)
+	checkChrome(false)
+	router.Queue(pointer.Event{Source: pointer.Mouse, Kind: pointer.Move, Position: f32.Pt(700, 480)})
+	frame(16)
+	checkChrome(true)
+	frame(3400)
+	checkChrome(false)
+	router.Queue(pointer.Event{Source: pointer.Touch, Kind: pointer.Press, Position: f32.Pt(614, 774), PointerID: 2})
+	frame(16)
+	router.Queue(pointer.Event{Source: pointer.Touch, Kind: pointer.Release, Position: f32.Pt(614, 774), PointerID: 2})
+	frame(16)
+	checkChrome(true)
+	if u.started || u.buffering || u.drawer != "" {
+		t.Fatal("wake touch operated a hidden control")
+	}
+	frame(3400)
+	checkChrome(false)
+	press("A", 0)
+	checkChrome(true)
+	frame(3400)
+	checkChrome(false)
 	press("Q", key.ModCtrl)
+	checkChrome(true)
 	if u.playerTab != "queue" {
 		t.Fatal("queue hotkey")
 	}
-	press(key.NameEscape, 0)
+	press("L", key.ModCtrl)
 	if u.playerTab != "lyrics" || !u.theatre.active {
-		t.Fatal("queue did not close independently")
+		t.Fatal("lyrics shortcut")
 	}
-	tap("sleeve")
-	if !u.isNight() {
-		t.Fatal("tap to swap styles")
+	frame(3500)
+	checkChrome(false)
+	beforeWheel := u.lyricOffset
+	router.Queue(pointer.Event{Source: pointer.Mouse, Kind: pointer.Scroll, Position: f32.Pt(785, 300), Scroll: f32.Pt(0, 60)})
+	frame(16)
+	frame(16)
+	if !u.lyricManual.After(at) || u.lyricOffset <= beforeWheel {
+		t.Fatal("manual scroll did not suspend lyric follow")
 	}
-	tap("scene1")
+	checkChrome(true)
+	afterWheel := u.lyricOffset
+	router.Queue(pointer.Event{Source: pointer.Mouse, Kind: pointer.Scroll, Position: f32.Pt(785, 300), Scroll: f32.Pt(0, -36)})
+	frame(16)
+	if u.lyricOffset >= afterWheel {
+		t.Fatal("upward scroll lost")
+	}
+	tap("sceneFollow")
+	if !u.lyricManual.IsZero() {
+		t.Fatal("failed to resume lyric follow")
+	}
+	beforeDrag := u.lyricOffset
+	for _, event := range []pointer.Event{
+		{Kind: pointer.Press, Position: f32.Pt(795, 400), Buttons: pointer.ButtonPrimary},
+		{Kind: pointer.Move, Position: f32.Pt(795, 336), Buttons: pointer.ButtonPrimary},
+		{Kind: pointer.Release, Position: f32.Pt(795, 336)},
+	} {
+		router.Queue(event)
+		frame(16)
+	}
+	if u.lyricOffset <= beforeDrag || !u.lyricManual.After(at) || u.started || u.buffering {
+		t.Fatal("drag was lost or interpreted as seek", u.lyricOffset, u.lyricManual)
+	}
+	frame(4200)
+	if u.lyricOffset != beforeDrag {
+		t.Fatal("did not resume after manual scroll", u.lyricOffset)
+	}
+	press("A", 0)
 	tap("endFull")
 	if u.full || u.theatre.active || u.screen.Tab != "overview" {
 		t.Fatal("exit did not restore browsing")
@@ -93,17 +156,19 @@ func TestTheatreActions(t *testing.T) {
 	u.playerTab = "queue"
 	frame(16)
 	press(key.NameF11, 0)
-	if !u.theatre.active || u.isNight() {
-		t.Fatal("style not remembered")
+	if !u.theatre.active || u.playerTab != "lyrics" {
+		t.Fatal("lyrics did not reopen")
 	}
+	frame(3400)
+	checkChrome(false)
 	press(key.NameEscape, 0)
 	if u.theatre.active || !u.full || u.playerTab != "queue" {
 		t.Fatal("previous player not restored")
 	}
 	u.save()
 	rec, err := readRecord(dir)
-	if err != nil || rec.TheatreStyle != "press" {
-		t.Fatal("saved style", err)
+	if err != nil || rec.Vinyl {
+		t.Fatal("windowed player setting", err)
 	}
 	u.quit() // cancel catalog IO before testing public navigation
 	u.full = false
@@ -122,17 +187,121 @@ func TestTheatreActions(t *testing.T) {
 		t.Fatal("category navigation or focus", u.screen.Key, u.screen.Query)
 	}
 }
-func TestTheatreRects(t *testing.T) {
-	for _, size := range [][2]int{{820, 560}, {1152, 648}, {1920, 1080}, {2560, 1080}, {3840, 2160}} {
-		for _, press := range []bool{true, false} {
-			l := theatreGeometry(size[0], size[1], press)
-			for _, r := range []R{l.cover, l.reading, l.info} {
-				if r.x < 0 || r.w <= 0 || r.y < l.header || r.h <= 0 || r.x+r.w > size[0] || r.y+r.h > l.foot {
-					t.Fatal(size, press, r, l)
+func TestTheatreSongAndMotion(t *testing.T) {
+	redSleeve := sampleSleeve(image.NewUniform(rgb(0xea3822)))
+	blueSleeve := sampleSleeve(image.NewUniform(rgb(0x2255da)))
+	if redSleeve.accent.R <= redSleeve.accent.B || blueSleeve.accent.B <= blueSleeve.accent.R {
+		t.Fatalf("cover accents %+v %+v", redSleeve, blueSleeve)
+	}
+	u := new(UI)
+	if u.sleeveColors(nil) != defaultLight {
+		t.Fatal("missing art should use default palette")
+	}
+	u.detail.palette = blueSleeve
+	if u.sleeveColors(nil) != blueSleeve || u.sleeveColors(&art{palette: redSleeve}) != redSleeve {
+		t.Fatal("current cover did not supply the palette")
+	}
+	f := &u.theatre.field
+	f.resetTrack()
+	u.progress = player.State{Playing: true, Duration: 100, Position: 25}
+	f.update(u)
+	if f.phase != 0 {
+		t.Fatal("silent frames moved the sheet")
+	}
+	u.progress.Position += .033
+	u.progress.Levels = player.Levels{Energy: .6, Bass: .7, Treble: .15, Attack: .9}
+	f.update(u)
+	phase := f.phase
+	if phase <= 0 || f.waveform[64] == 0 || f.levels.Attack <= 0 || f.levels.Attack >= u.progress.Levels.Attack {
+		t.Fatal("missed transient or rail sample")
+	}
+	f.update(u)
+	u.progress.Paused = true
+	u.progress.Position += .033
+	f.update(u)
+	u.progress.Paused, u.buffering = false, true
+	f.update(u)
+	if f.phase != phase {
+		t.Fatal("animation ran ahead of playback")
+	}
+	u.buffering = false
+	u.db.ReduceMotion = true
+	f.update(u)
+	if f.phase != 0 || f.levels != (player.Levels{}) {
+		t.Fatal("reduce motion ignored")
+	}
+	f.resetTrack()
+	if f.waveform != ([256]uint8{}) {
+		t.Fatal("previous song retained")
+	}
+}
+
+func TestTheatreLyricLight(t *testing.T) {
+	line := player.Line{At: 2, Text: "月光穿过"}
+	if sungPosition(line, 4, 4, 6) != 2 || sungPosition(line, 4, 6.5, 6) != 4 {
+		t.Fatal("line progression")
+	}
+	line.Cues = []player.Cue{{Rune: 0, At: 2.5}, {Rune: 1, At: 3}, {Rune: 3, At: 3.5}, {Rune: 4, At: 4}}
+	for _, s := range [][2]float64{{2, 0}, {2.75, .5}, {3.25, 2}, {3.75, 3.5}, {5, 4}, {2.5, 0}} {
+		if got := sungPosition(line, 4, s[0], 6); got != s[1] {
+			t.Errorf("time %.2f got %.2f want %.2f", s[0], got, s[1])
+		}
+	}
+}
+
+func TestTheatreMotionContinuity(t *testing.T) {
+	u := new(UI)
+	u.progress.Playing = true
+	u.g.Now = time.Now()
+	f := &u.theatre.field
+	f.resetTrack()
+	f.update(u)
+	var last [2][41]float64
+	for i := 0; i < 300; i++ {
+		u.g.Now = u.g.Now.Add(time.Second / 30)
+		u.progress.Position += 1. / 30
+		if i == 150 {
+			u.progress.Position += 100
+		}
+		u.progress.Levels = player.Levels{}
+		if i%12 < 4 {
+			u.progress.Levels = player.Levels{Bass: 1, Treble: 1, Energy: 1, Attack: 1}
+		}
+		f.update(u)
+		for n := range last {
+			for k := range last[n] {
+				p := f.lift(float64(k)/40, n == 1)
+				d := (p - last[n][k]) * .59 * 1440
+				if i > 0 && (d > 5 || d < -5) {
+					t.Fatalf("visible jump at frame %d: %f pixels", i, d)
 				}
+				last[n][k] = p
 			}
-			if press && l.reading.x+l.reading.w >= l.cover.x || !press && l.cover.x+l.cover.w >= l.reading.x {
-				t.Fatal("lyrics overlap artwork", size, press)
+		}
+	}
+}
+
+func TestTheatreRects(t *testing.T) {
+	for _, sz := range [][2]int{{820, 560}, {1152, 648}, {1920, 1080}, {2560, 1080}, {3840, 2160}, {900, 1200}, {540, 960}, {1024, 1024}} {
+		w, h := sz[0], sz[1]
+		for _, solo := range []bool{true, false} {
+			for _, art := range []bool{true, false} {
+				l := theatreGeometry(w, h, solo, art)
+				for _, r := range []R{l.cover, l.info, l.reading, l.title} {
+					if r == l.cover && !art {
+						continue
+					}
+					if r.x < 0 || r.w <= 0 || r.y < l.header || r.h <= 0 || r.x+r.w > w || r.y+r.h > l.foot {
+						t.Fatalf("%v solo=%v art=%v: %+v", sz, solo, art, l)
+					}
+				}
+				if l.solo || l.stacked {
+					if l.info.y+l.info.h > l.reading.y {
+						t.Fatalf("metadata overlaps lyrics: %+v", l)
+					}
+				} else if l.info.x+l.info.w >= l.reading.x || art && l.cover.y+l.cover.h/2 != l.reading.y+l.reading.h/2 {
+					t.Fatalf("misaligned: %+v", l)
+				}
 			}
 		}
 	}

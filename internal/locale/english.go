@@ -311,7 +311,7 @@ var english = map[string]string{
 	"将按所选音质加入艺人合集，可能占用较大空间。":   "All albums will be queued at the selected quality. This may use significant storage.",
 	"将此内容加入资料库":                "Add to library",
 	"将选中歌曲添加到资料库":              "Add selection to library",
-	"左右滑动切歌 · 点按切换风格":          "Swipe to skip · Tap to switch style",
+	"点按播放或暂停 · 左右滑动切歌":         "Tap to play or pause · Swipe to skip",
 	"已从歌单移出 %d 首":              "Removed %d songs",
 	"已保存 %d 项 · %s":            "Saved %d items · %s",
 	"已保存登录，可直接连接":              "Sign-in saved. Ready to connect",

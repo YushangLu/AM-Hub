@@ -18,8 +18,8 @@ $OutputDir = Join-Path $Repo 'dist\release'
 $Bootstrap = Join-Path $Here 'bootstrap'
 $InnerIss = Join-Path $Here 'inner.iss'
 $Go = (Get-Command go -ErrorAction Stop).Source
-$ZipPath = Join-Path $OutputDir 'AM-Hub-Windows-x64-Portable-2026.12.21.1.zip'
-$Installer = Join-Path $OutputDir 'AM-Hub-Windows-x64-Offline-Setup-2026.12.21.1.exe'
+$ZipPath = Join-Path $OutputDir 'AM-Hub-Windows-x64-Portable-2026.12.23.1.zip'
+$Installer = Join-Path $OutputDir 'AM-Hub-Windows-x64-Offline-Setup-2026.12.23.1.exe'
 
 if (-not $Iscc) {
     $Iscc = @(
@@ -100,8 +100,8 @@ foreach ($name in @('README.md', 'README.zh-CN.md', 'THIRD-PARTY.txt')) {
     Copy-Item -LiteralPath (Join-Path $Repo $name) -Destination (Join-Path $Stage $name) -Force
 }
 New-Item -ItemType Directory -Path (Join-Path $Stage 'docs\images') -Force | Out-Null
-foreach ($name in @('tide.png', 'vinyl.png')) {
-    Copy-Item -LiteralPath (Join-Path $Repo "docs\images\$name") -Destination (Join-Path $Stage "docs\images\$name") -Force
+Get-ChildItem -LiteralPath (Join-Path $Repo 'docs\images') -File | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $Stage 'docs\images') -Force
 }
 $StageTools = Join-Path $Stage 'tools'
 New-Item -ItemType Directory -Path $StageTools -Force | Out-Null

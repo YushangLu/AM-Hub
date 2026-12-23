@@ -27,6 +27,7 @@ const maxCoverBytes = 32 << 20
 const maxCoverPixels = 40_000_000
 
 type sleeveDetail struct {
+	palette  sleevePalette
 	key      string
 	serial   uint64
 	cancel   context.CancelFunc
@@ -189,6 +190,11 @@ func displaySleeve(src image.Image, pixels int) paint.ImageOp {
 	b := src.Bounds()
 	w := min(b.Dx(), max(1200, min(2400, pixels*2)))
 	h := max(1, b.Dy()*w/b.Dx())
+	// The decoded original is immutable. Reuse its pixels for the GPU
+	// upload and the magnifier when a resize or conversion isn't needed.
+	if rgba, ok := src.(*image.RGBA); ok && w == b.Dx() && b.Min == (image.Point{}) && rgba.Stride == w*4 {
+		return paint.NewImageOp(rgba)
+	}
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	if w == b.Dx() {
 		stdraw.Draw(out, out.Bounds(), src, b.Min, stdraw.Src)
@@ -271,13 +277,14 @@ func (u *UI) acceptSleeve(serial uint64, im image.Image, pic paint.ImageOp) {
 		return
 	}
 	u.detail.original = im
+	u.detail.palette = sampleSleeve(im)
 	u.detail.display = pic
 	u.detail.ready = u.g.Now
 }
 
 func (u *UI) sleeveLens(r R, h *hit) bool {
 	d := &u.detail
-	if u.blocked || u.drawer != "" || (!u.theatre.active && u.db.Vinyl || u.theatre.active && u.db.TheatreStyle == "press") || u.stage.modeValue > 0 || d.original == nil || u.deck.openProgress < 1 {
+	if u.blocked || u.drawer != "" || (!u.theatre.active && u.db.Vinyl) || u.stage.modeValue > 0 || d.original == nil || u.deck.openProgress < 1 {
 		d.magnify = false
 		return false
 	}

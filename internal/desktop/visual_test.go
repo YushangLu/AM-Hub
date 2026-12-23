@@ -229,20 +229,16 @@ func TestRender(t *testing.T) {
 		save("lyrics")
 		u.theatre.active = true
 		u.deck.openProgress = 1
-		u.db.TheatreStyle = "tide"
 		u.started, u.streaming = true, true
 		u.db.Queue[0].Artist = "旷野电台"
-		u.theatre.meshTone = rgb(0x416978)
-		u.theatre.mesh = tideField(u.theatre.meshTone)
-		save("tide")
-		u.switchTheatre()
-		save("press")
+		u.db.Queue[0].Cover = "embedded:show"
+		u.theatre.lastInput = time.Now()
+		save("immersive")
 		u.playerTab = "queue"
-		save("press-queue")
+		save("immersive-queue")
 		u.playerTab = "lyrics"
 		u.db.Queue[0].Artist = "AM Hub  ·  同步歌词演示"
 		u.theatre.active = false
-		u.db.TheatreStyle = ""
 		u.stage.flow = verseLayout{}
 		u.stage.modeValue = 0
 		u.stage.modeAt = time.Time{}

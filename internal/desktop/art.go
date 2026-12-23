@@ -25,6 +25,7 @@ import (
 )
 
 type art struct {
+	palette sleevePalette
 	cancel  context.CancelFunc
 	pic     paint.ImageOp
 	tone    C
@@ -120,6 +121,24 @@ func (a *Artwork) get(src string) *art {
 	}
 	return a.items[src]
 }
+
+// In the lyric view only one sleeve is on screen. Keep a few recent
+// neighbours for track changes, including local embedded covers. The
+// compressed copies on disk remain available when the library reopens.
+func (a *Artwork) trimBehindPlayer(current string) {
+	if len(a.items) <= 8 {
+		return
+	}
+	for src, item := range a.items {
+		if src == current || a.index-item.seen < 8 {
+			continue
+		}
+		if item.cancel != nil {
+			item.cancel()
+		}
+		delete(a.items, src)
+	}
+}
 func (a *Artwork) worker() {
 	for {
 		select {
@@ -130,6 +149,10 @@ func (a *Artwork) worker() {
 				continue
 			}
 			im, c := a.readContext(job.ctx, job.src, true)
+			var palette sleevePalette
+			if im != nil {
+				palette = sampleSleeve(im)
+			}
 			job.entry.cancel()
 			a.post(func() {
 				if t := a.items[job.src]; t == job.entry {
@@ -137,6 +160,7 @@ func (a *Artwork) worker() {
 					if im != nil {
 						t.pic = paint.NewImageOp(im)
 						t.tone = c
+						t.palette = palette
 						t.arrived = time.Now()
 					} else {
 						t.failed = time.Now()
@@ -226,7 +250,7 @@ func (a *Artwork) store(key string, im *image.RGBA, c C) {
 		}
 	}
 	a.index++
-	a.items[key] = &art{seen: a.index, pic: paint.NewImageOp(im), tone: c}
+	a.items[key] = &art{seen: a.index, pic: paint.NewImageOp(im), tone: c, palette: sampleSleeve(im)}
 }
 func localArt(ctx context.Context, path string) (*image.RGBA, C) {
 	b, e := player.Artwork(ctx, path)

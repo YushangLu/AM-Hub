@@ -16,6 +16,7 @@ const (
 	displayText
 	figureText
 	verseText
+	sungText
 )
 
 func (u *UI) fontFor(style textStyle, f font.Font) font.Font {
@@ -28,6 +29,11 @@ func (u *UI) fontFor(style textStyle, f font.Font) font.Font {
 		family = "Georgia, Songti SC"
 	case "linux":
 		family = "Liberation Serif, Noto Serif CJK SC"
+	}
+	if style == sungText {
+		family = "Lyrical, Yao, Latin, Chinese, " + family
+		f.Style = font.Regular
+		f.Weight = font.Bold
 	}
 	f.Typeface = font.Typeface(family + ", " + string(u.th.Face))
 	switch style {
