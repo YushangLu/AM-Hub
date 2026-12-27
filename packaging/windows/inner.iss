@@ -1,5 +1,7 @@
 #define MyAppName "AM Hub"
-#define MyVersion "2026.12.23.2"
+#ifndef MyVersion
+  #error Build with packaging/windows/build.ps1 to supply MyVersion
+#endif
 #define MyAppExeName "AM Hub.exe"
 
 [Setup]

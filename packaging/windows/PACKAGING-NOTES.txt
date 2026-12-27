@@ -25,8 +25,11 @@ The tools/wrapper-lite tree is pinned as the runtime dependency bundle
 for this build. It contains wrapper-lite, QEMU, the blank guest disk,
 the kernel, the prepared initramfs, and required SDL3/OpenSSL runtime
 DLLs. Original licenses and BUILD-NOTES.txt are retained inside that
-directory. This repository does not grant any Apple Music subscription
-or account access.
+directory. AM Hub selects VirtIO networking and tries WHPX when the
+Windows API is present, with TCG as the fallback. AMHUB_COMPAT_VM=1
+selects TCG and e1000. Both paths use the same guest and disk image.
+This repository does not grant any Apple Music subscription or account
+access.
 
 4. FFmpeg and FFprobe
 

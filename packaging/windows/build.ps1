@@ -10,6 +10,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Here = $PSScriptRoot
+$Version = & (Join-Path $Here 'release-version.ps1')
 $Repo = (Resolve-Path (Join-Path $Here '..\..')).Path
 $BuildRoot = Join-Path $Repo '.build\release'
 $PortableRoot = Join-Path $BuildRoot 'portable'
@@ -18,8 +19,8 @@ $OutputDir = Join-Path $Repo 'dist\release'
 $Bootstrap = Join-Path $Here 'bootstrap'
 $InnerIss = Join-Path $Here 'inner.iss'
 $Go = (Get-Command go -ErrorAction Stop).Source
-$ZipPath = Join-Path $OutputDir 'AM-Hub-Windows-x64-Portable-2026.12.23.2.zip'
-$Installer = Join-Path $OutputDir 'AM-Hub-Windows-x64-Offline-Setup-2026.12.23.2.exe'
+$ZipPath = Join-Path $OutputDir "AM-Hub-Windows-x64-Portable-$Version.zip"
+$Installer = Join-Path $OutputDir "AM-Hub-Windows-x64-Offline-Setup-$Version.exe"
 
 if (-not $Iscc) {
     $Iscc = @(
@@ -116,7 +117,8 @@ Copy-Item -LiteralPath (Join-Path $FfmpegHome 'LICENSE') -Destination (Join-Path
 Copy-Item -LiteralPath (Join-Path $FfmpegHome 'README.txt') -Destination (Join-Path $Licenses 'README.txt') -Force
 Copy-Item -LiteralPath $FfmpegSourceArchive -Destination (Join-Path $Licenses 'ffmpeg-7.1.tar.xz') -Force
 Copy-Item -LiteralPath (Join-Path $Here 'PACKAGING-NOTES.txt') -Destination (Join-Path $Licenses 'PACKAGING-NOTES.txt') -Force
-Copy-Item -LiteralPath (Join-Path $Here 'INSTALL.txt') -Destination (Join-Path $Stage 'INSTALL.txt') -Force
+$installText = [IO.File]::ReadAllText((Join-Path $Here 'INSTALL.txt')).Replace('@VERSION@', $Version)
+[IO.File]::WriteAllText((Join-Path $Stage 'INSTALL.txt'), $installText)
 
 $mustExist = @(
     'AM Hub.exe', 'INSTALL.txt', 'README.md', 'README.zh-CN.md', 'THIRD-PARTY.txt',
@@ -145,20 +147,26 @@ try {
 }
 
 # 5. Compile the administrator-level Inno Setup wizard.
-& $Iscc /Qp $InnerIss
+& $Iscc /Qp "/DMyVersion=$Version" $InnerIss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed with exit code $LASTEXITCODE" }
 $innerBuilt = Join-Path $BuildRoot 'bootstrap-assets\AMHub-Inno-Inner.exe'
 if (-not (Test-Path -LiteralPath $innerBuilt -PathType Leaf)) { throw 'Inner AM Hub installer was not produced.' }
+if ((Get-Item -LiteralPath $innerBuilt).VersionInfo.ProductVersion.Trim() -ne $Version) {
+    throw "Inno Setup did not embed version $Version"
+}
 $bootstrapAssets = Join-Path $Bootstrap 'assets'
 New-Item -ItemType Directory -Path $bootstrapAssets -Force | Out-Null
 Copy-Item -LiteralPath $innerBuilt -Destination (Join-Path $bootstrapAssets 'AMHub-Inno-Inner.exe') -Force
 
 # 6. Generate resources and build the single-file, requireAdministrator outer EXE.
+$manifest = Join-Path $BuildRoot 'amhub.manifest'
+$xml = [IO.File]::ReadAllText((Join-Path $Bootstrap 'amhub.manifest')).Replace('@VERSION@', $Version)
+[IO.File]::WriteAllText($manifest, $xml)
 $syso = Join-Path $Bootstrap 'resource_windows_amd64.syso'
 if (Test-Path -LiteralPath $syso) { Remove-Item -LiteralPath $syso -Force }
 Push-Location $Bootstrap
 try {
-    & $Rsrc -arch amd64 -manifest 'amhub.manifest' -ico 'AMHub.ico' -o $syso
+    & $Rsrc -arch amd64 -manifest $manifest -ico 'AMHub.ico' -o $syso
     if ($LASTEXITCODE -ne 0) { throw "Go resource generator failed with exit code $LASTEXITCODE" }
     & $Go build -buildvcs=false -mod=readonly -trimpath -ldflags '-s -w -H=windowsgui' -o $Installer .
     if ($LASTEXITCODE -ne 0) { throw "Go bootstrap compilation failed with exit code $LASTEXITCODE" }
@@ -174,7 +182,7 @@ $hashLines = foreach ($artifact in $artifacts) {
 }
 $sums = Join-Path $OutputDir 'SHA256SUMS.txt'
 [System.IO.File]::WriteAllLines($sums, [string[]]$hashLines, [System.Text.UTF8Encoding]::new($false))
-Copy-Item -LiteralPath (Join-Path $Here 'INSTALL.txt') -Destination (Join-Path $OutputDir 'INSTALL.txt') -Force
+Copy-Item -LiteralPath (Join-Path $Stage 'INSTALL.txt') -Destination (Join-Path $OutputDir 'INSTALL.txt') -Force
 
 Write-Host "AM Hub client SHA-256: $((Get-FileHash -LiteralPath $builtApp -Algorithm SHA256).Hash.ToLowerInvariant())"
 Write-Host "AMDL SHA-256: $((Get-FileHash -LiteralPath $builtAmdl -Algorithm SHA256).Hash.ToLowerInvariant())"

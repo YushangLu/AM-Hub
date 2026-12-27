@@ -1,29 +1,23 @@
-# AM Hub v2026.12.23.2 · Windows x64
+# AM Hub v2026.12.27.1 · Windows x64
 
 ## 中文
 
-本次是 **Windows 安装体验的修复更新**，应用功能和 v2026.12.23.1 相同。
+- **全屏歌词** 当前句在原位展开，下一句提前出现。封面取色的光带随低频和鼓点变化。滚轮或拖动可查找歌词，点击跳转，停下后自动回到当前句。按 F11 进入，Esc 退出。
+- **账号连接** 本机服务改用 VirtIO 网卡，有条件时优先尝试 WHPX 加速，保留 TCG 后备。本机三轮空白测试中，服务首次响应时间的中位数从 11.87 秒降至 2.73 秒。此数据不含 Apple 账号验证和网络请求耗时。
+- **曲库排序** 歌曲、专辑、播放列表和艺人可按当前页面提供的名称、日期、曲目数等字段排序。“播放全部”沿用显示顺序，原歌单保持不变。
+- **AutoMix** 共享输出下按节拍选择交接点，分别处理低、中、高频。下一首的高频可以先进入，低频稍后交接。节奏不明确时采用较保守的过渡。
 
-- 安装新版时，安装向导会识别已有的 AM Hub 安装，在欢迎页显示已安装版本和目标版本；就绪页的主按钮显示 **更新**，不再按首次安装对待。
-- 更新会沿用原来的安装目录、开始菜单组、界面语言、快捷方式和桌面图标选择，不再强制回到默认目录。
-- 程序文件在原位置替换，卸载登记和“应用和功能”中的版本号随之更新。个人设置、下载的音乐、歌词和封面缓存以及本地资料库不会删除。
-- 仍为默认管理员安装，包含 AM Hub、AMDL、wrapper-lite/QEMU 和 FFmpeg/FFprobe。建议更新前关闭正在运行的 AM Hub；安装器也会检测并提示关闭占用文件的程序。
+已有安装可直接运行新版离线安装程序更新。便携版解压即可用。若本机服务遇到启动问题，可按 `INSTALL.txt` 设置 `AMHUB_COMPAT_VM=1`，切回 TCG 和 e1000。
 
-已经安装过旧版本的用户直接下载并运行新的离线安装程序即可；便携版 ZIP 仍保持解压即用。
-
-完整的原因、修改位置与验证记录见[本次更新说明](https://github.com/YushangLu/AM-Hub/blob/v2026.12.23.2/docs/releases/v2026.12.23.2.md)。
+[修改文件、设置与验证方法](https://github.com/YushangLu/AM-Hub/blob/v2026.12.27.1/docs/releases/v2026.12.27.1.md) · [对比上一版](https://github.com/YushangLu/AM-Hub/compare/v2026.12.23.2...v2026.12.27.1)
 
 ## English
 
-This is a **Windows installer experience fix**. Application features are the same as v2026.12.23.1.
+- **Full-screen lyrics** reveal the current line in place with a preview of the next line. Ribbons take their colors from the artwork and respond to bass and drum hits. Scroll or drag to browse, click to seek, or pause browsing to resume following the song. Use F11 to enter and Esc to leave.
+- **Account startup** uses VirtIO networking, tries WHPX when available and keeps TCG as a fallback. In three paired tests on one PC, the median time to the first local service response fell from 11.87 to 2.73 seconds. This measures a blank guest before Apple sign-in.
+- **Sorting** now covers songs, albums, playlists and artists. Available fields depend on the view. Play All follows the visible order and leaves the original playlist intact.
+- **AutoMix** uses beat timing and separate bass, midrange and treble transitions in shared mode. When the rhythm is unclear, it keeps the transition conservative.
 
-- When a newer installer starts, it recognizes the existing AM Hub installation, shows the installed and target versions on the welcome page, and changes the ready-page action to **Update** instead of presenting a first-time install.
-- Updates reuse the existing installation folder, Start-menu group, UI language, shortcuts and desktop-icon choice. A custom installation folder is no longer reset to the default.
-- Application files are replaced in place, and the uninstall registration and version shown in Apps & features are updated. Personal settings, downloaded music, lyric and cover caches, and the local library are preserved.
-- The installer remains administrator-level and still bundles AM Hub, AMDL, wrapper-lite/QEMU and FFmpeg/FFprobe. Close any running AM Hub before updating; Setup also checks for and prompts about processes holding locked files.
+Run the offline installer to update in place, or extract the portable ZIP. If the local service fails to start, launch AM Hub with `AMHUB_COMPAT_VM=1` to use TCG and e1000.
 
-Existing users can download and run the new offline installer directly. The portable ZIP remains extract-and-run.
-
-Sources and verification details: [v2026.12.23.2 release notes](https://github.com/YushangLu/AM-Hub/blob/v2026.12.23.2/docs/releases/v2026.12.23.2.md).
-
-[Previous release: v2026.12.23.1](https://github.com/YushangLu/AM-Hub/releases/tag/v2026.12.23.1) · [本次源码变更 / Compare](https://github.com/YushangLu/AM-Hub/compare/v2026.12.23.1...v2026.12.23.2)
+[Changes since v2026.12.23.2](https://github.com/YushangLu/AM-Hub/compare/v2026.12.23.2...v2026.12.27.1)

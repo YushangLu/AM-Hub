@@ -25,6 +25,12 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Validate the Windows version against the release tag
+        shell: pwsh
+        run: |
+          $version = & .\packaging\windows\release-version.ps1 -Tag $env:GITHUB_REF_NAME
+          "AMHUB_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -94,11 +100,21 @@ jobs:
             -Rsrc $env:RSRC_PATH
           if ($LASTEXITCODE -ne 0) { throw "Release build failed: $LASTEXITCODE" }
 
+      - name: Test the staged account service and media tools
+        shell: pwsh
+        run: |
+          $stage = (Resolve-Path -LiteralPath ".build\release\portable\AM Hub").Path
+          $env:MUSICDL_TEST_GUEST_TOOLS = Join-Path $stage "tools"
+          $env:MUSICDL_TEST_GUEST_IMAGE = Join-Path $stage "tools\wrapper-lite\qemu\lite-initramfs.cpio.gz"
+          go test -buildvcs=false -mod=readonly -count=1 -v -run '^Test(AccountGuest|LoginTransport)$' ./internal/engine
+          if ($LASTEXITCODE -ne 0) { throw "The staged QEMU guest failed its startup checks" }
+          $media = Start-Process -FilePath (Join-Path $stage "AM Hub.exe") -ArgumentList "--check-media" -WindowStyle Hidden -Wait -PassThru
+          if ($media.ExitCode -ne 0) { throw "The staged FFmpeg/FFprobe check failed" }
+
       - name: Inspect and sanity-check release artifacts
         shell: pwsh
         run: |
-          $setup = Get-ChildItem -LiteralPath "dist\release" -Filter "*.exe" | Select-Object -First 1
-          if (-not $setup) { throw "Installer was not built" }
+          $setup = Get-Item -LiteralPath "dist\release\AM-Hub-Windows-x64-Offline-Setup-$env:AMHUB_VERSION.exe"
           $mt = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter mt.exe -Recurse |
             Where-Object { $_.FullName -match "\\x64\\mt\.exe$" } |
             Sort-Object FullName -Descending | Select-Object -First 1
@@ -109,19 +125,21 @@ jobs:
           if (-not (Select-String -LiteralPath $manifest -Pattern 'level="requireAdministrator"' -Quiet)) {
             throw "Installer is missing requireAdministrator"
           }
-          & 7z t (Join-Path "dist\release" "AM-Hub-Windows-x64-Portable-2026.12.23.2.zip") | Out-Host
+          $identity = ([xml](Get-Content -Raw -LiteralPath $manifest)).assembly.assemblyIdentity
+          if ([version]$identity.version -ne [version]$env:AMHUB_VERSION) { throw "Wrong installer manifest version" }
+          & 7z t (Join-Path "dist\release" "AM-Hub-Windows-x64-Portable-$env:AMHUB_VERSION.zip") | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "Portable archive integrity test failed" }
           Get-Content -LiteralPath "dist\release\SHA256SUMS.txt"
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AM-Hub-Windows-x64-2026.12.23.2
+          name: AM-Hub-Windows-x64-${{ env.AMHUB_VERSION }}
           if-no-files-found: error
           retention-days: 14
           path: |
-            dist/release/AM-Hub-Windows-x64-Offline-Setup-2026.12.23.2.exe
-            dist/release/AM-Hub-Windows-x64-Portable-2026.12.23.2.zip
+            dist/release/AM-Hub-Windows-x64-Offline-Setup-${{ env.AMHUB_VERSION }}.exe
+            dist/release/AM-Hub-Windows-x64-Portable-${{ env.AMHUB_VERSION }}.zip
             dist/release/SHA256SUMS.txt
             dist/release/INSTALL.txt
 
@@ -129,11 +147,11 @@ jobs:
         shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $title = "AM Hub " + $tag.TrimStart("v")
+          $title = "AM Hub $env:AMHUB_VERSION"
           $notes = "packaging\windows\RELEASE_NOTES.md"
           $files = @(
-            "dist\release\AM-Hub-Windows-x64-Offline-Setup-2026.12.23.2.exe",
-            "dist\release\AM-Hub-Windows-x64-Portable-2026.12.23.2.zip",
+            "dist\release\AM-Hub-Windows-x64-Offline-Setup-$env:AMHUB_VERSION.exe",
+            "dist\release\AM-Hub-Windows-x64-Portable-$env:AMHUB_VERSION.zip",
             "dist\release\SHA256SUMS.txt",
             "dist\release\INSTALL.txt"
           )

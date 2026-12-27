@@ -21,9 +21,10 @@ Windows x64 版本发布在仓库的 [Releases 页面](https://github.com/Yushan
 - **Apple Music 曲库：** 浏览编辑精选、榜单、曲风、专辑、艺人、歌单与音乐视频；支持五类搜索以及粘贴 Apple Music 分享链接。
 - **本地资料库：** 可导入单个文件或扫描整个文件夹。喜欢、最近播放和本地索引保存在本机；从索引移除歌曲不会删除音频文件。
 - **完整的播放体验：** 持久队列、随机、循环、拖动排序、可选的 WASAPI 独占输出，以及彼此独立的在线播放与下载音质设置。连接配套服务后可选 AAC、ALAC 和 Dolby Atmos 音源。
-- **AutoMix 智能混音：** 分析当前歌曲尾部与下一首前奏，在节拍接近时尝试对齐速度并调整交叠；只影响播放，不修改下载文件。
+- **多种排序** 歌曲、专辑、播放列表和艺人可按页面提供的名称、日期、曲目数等字段排序。每页独立选择，“播放全部”沿用当前顺序，原歌单保持不变。
+- **AutoMix 智能混音** 共享输出下分析拍点和重音，分开处理高、中、低频，依次引入打击乐和低音。节奏不明确时缩短交叠，下载文件保持原样。
 - **同步歌词：** 优先读取同名 LRC/TTML/TXT 与本地缓存，再使用已连接的服务和 LRCLIB。支持点击歌词跳转、逐曲校准、重新匹配、LRC 导出和仅本地模式。
-- **沉浸式播放** 按 F11 进入全屏，光带从封面取色，随音乐起伏。滚轮或拖动可浏览歌词，按 Esc 恢复原窗口。
+- **沉浸式播放** 按 F11 进入全屏。光带从封面取色，随鼓点起伏。当前歌词原位展开，滚轮或拖动可浏览其他行，点击跳转，停下后自动跟唱。按 Esc 恢复原窗口。
 - **双语界面：** 界面可跟随系统或独立选择简体中文/English；曲库地区单独设置，不随界面语言改变。
 - **下载任务：** 可查看、取消、重试任务，按任务选择输出偏好并把完成的文件加入本地资料库。授权下载需要可用的配套本机服务。
 
@@ -127,7 +128,9 @@ sudo apt-get install build-essential pkg-config libwayland-dev libx11-dev libx11
 
 ## 发布构建
 
-推送形如 `v2026.12.21` 的标签会启动 [`.github/workflows/release.yml`](.github/workflows/release.yml) 中的 Windows 任务。工作流从仓库根目录构建 AM Hub、从 `amdl/` 构建 AMDL，还原固定版本的 wrapper-lite 运行依赖，安装 FFmpeg 7.1，编译默认管理员的安装程序，检查嵌入清单及便携包，上传工作流工件，并把安装程序、便携 ZIP、`INSTALL.txt` 和 `SHA256SUMS.txt` 发布到 GitHub Releases。
+在 [发布说明](packaging/windows/RELEASE_NOTES.md) 首行写好版本，推送匹配的 `vYYYY.MM.DD.N` 标签（如 `v2026.12.27.1`）。[Windows 工作流](.github/workflows/release.yml) 会核对标签，再由 [构建脚本](packaging/windows/build.ps1) 将同一版本写入安装器、便携包文件名和 `INSTALL.txt`。本地构建直接读取发布说明中的版本。
+
+工作流从源码构建 AM Hub 和 AMDL，校验固定的 wrapper-lite 依赖并随包提供 FFmpeg 7.1。发布前会用空白磁盘测试账号服务和登录提示，检查随包媒体工具、安装器清单和 ZIP 完整性。通过后将安装程序、便携 ZIP、`INSTALL.txt` 和 `SHA256SUMS.txt` 上传到 GitHub Releases。
 
 工作流使用仓库作用域的 `GITHUB_TOKEN` 和 `contents: write`，仓库中不保存个人访问令牌或账号凭据。运行依赖资产与 FFmpeg 源码在打包前都会校验固定的 SHA-256。
 
@@ -138,6 +141,7 @@ sudo apt-get install build-essential pkg-config libwayland-dev libx11-dev libx11
 | 用户配置目录 | Windows 下为 `%APPDATA%\AM Hub`；若已有兼容的 `%APPDATA%\MusicDL`，为延续旧配置可能继续沿用。 |
 | 独立测试配置 | `AMHUB_HOME` |
 | 外部工具 | 可执行文件旁的 `tools`，或 `AMHUB_TOOLS` |
+| Windows 账号服务 | 默认使用 VirtIO 网卡，有条件时尝试 WHPX 加速，保留 TCG 后备。设置 `AMHUB_COMPAT_VM=1` 后启动程序可切回 TCG 和 e1000。 |
 | 设置与本地索引 | 配置目录中的 `music.json` |
 | 封面与歌词缓存 | 配置目录下的 `covers/`、`lyrics/` |
 | 播放登录与会话 | 配置目录下的 `wrapper/`，请勿分享或提交。 |

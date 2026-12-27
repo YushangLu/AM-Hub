@@ -21,9 +21,10 @@ Both assets are rebuilt from source by GitHub Actions and include the client, AM
 - **Apple Music catalog:** Discover editorial collections, charts, genres, albums, artists, playlists and music videos. Search in five categories or paste an Apple Music share link.
 - **Local library:** Import individual files or scan folders. Favorites, recently played tracks and the local index are kept on this device; removing an index entry does not delete the music file.
 - **Thoughtful playback:** Persistent queue, shuffle, repeat, drag-to-reorder, optional WASAPI exclusive output and separate streaming/download quality preferences. Online full-track playback supports AAC, ALAC and Dolby Atmos streams when the connected service provides them.
-- **AutoMix:** Analyze the ending and the next track's intro, then blend or shorten the overlap. Beat alignment is attempted when tempos are close. AutoMix never edits downloaded files.
+- **Sorting** lets you order songs, albums, playlists and artists by the fields available in each view. Play All follows the displayed order without changing the saved playlist.
+- **AutoMix** uses beat and accent timing in shared mode. Treble, midrange and bass change hands separately. A shorter overlap handles uncertain rhythms. Downloaded files stay untouched.
 - **Synchronized lyrics:** Read sidecar LRC/TTML/TXT files or cached lyrics first, then the connected service and LRCLIB. Click a line to seek, adjust timing per track, export LRC and optionally stay fully local.
-- **Immersive playback.** Press F11 for a full-screen view with light ribbons that take their colors from the artwork and move with the music. Scroll or drag to browse lyrics. Press Esc to restore your window.
+- **Immersive playback** shows lyrics in place against ribbons of color sampled from the artwork that move with the beat. Press F11 to enter, scroll or drag to browse, click a line to seek and press Esc to restore your window.
 - **Bilingual interface:** Follow the system language or choose Simplified Chinese / English independently from the catalog storefront.
 - **Downloads:** Review tasks, choose per-task output preferences and keep completed files in the local library. A compatible local service is required for authorized downloads.
 
@@ -127,7 +128,9 @@ Optional tests that need a real audio device, network access or private services
 
 ## Release builds
 
-Pushing a tag such as `v2026.12.21` starts the Windows job in [`.github/workflows/release.yml`](.github/workflows/release.yml). The workflow builds AM Hub from the repository root and AMDL from `amdl/`, restores the pinned wrapper-lite runtime dependency, installs FFmpeg 7.1, compiles the administrator-level installer, checks the embedded manifest and portable archive, uploads workflow artifacts, and publishes the installer, portable ZIP, `INSTALL.txt` and `SHA256SUMS.txt` to GitHub Releases.
+Update the first line of the [release notes](packaging/windows/RELEASE_NOTES.md) and push the matching `vYYYY.MM.DD.N` tag, for example `v2026.12.27.1`. The [Windows workflow](.github/workflows/release.yml) verifies the tag. The [build script](packaging/windows/build.ps1) uses the same version in the installer, package filenames and `INSTALL.txt`. Local builds read the version from the release notes.
+
+The workflow builds AM Hub and AMDL from source, verifies the pinned wrapper-lite dependency and bundles FFmpeg 7.1. Before publishing, it starts the account service on a blank disk, checks the sign-in prompts and bundled media tools, inspects the installer manifest and tests the ZIP archive. GitHub Releases receives the installer, portable ZIP, `INSTALL.txt` and `SHA256SUMS.txt`.
 
 The workflow uses the repository-scoped `GITHUB_TOKEN` with `contents: write`; no personal access token or account credential is stored in the repository. Runtime dependency assets and FFmpeg source are verified against pinned SHA-256 hashes before packaging.
 
@@ -138,6 +141,7 @@ The workflow uses the repository-scoped `GITHUB_TOKEN` with `contents: write`; n
 | User profile | `%APPDATA%\AM Hub` on Windows; an existing compatible `%APPDATA%\MusicDL` directory may be reused for continuity. |
 | Isolated test profile | `AMHUB_HOME` |
 | External tools | `tools` beside the executable, or `AMHUB_TOOLS` |
+| Windows account service | Uses VirtIO networking and tries WHPX where available with TCG as a fallback. Set `AMHUB_COMPAT_VM=1` before starting the app to use TCG and e1000. |
 | Saved settings and index | `music.json` inside the profile |
 | Covers and lyrics cache | `covers/` and `lyrics/` inside the profile |
 | Playback login/session | `wrapper/` inside the profile. Never share it or commit it. |
