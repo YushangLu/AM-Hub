@@ -143,6 +143,7 @@ func (u *UI) backgroundLight(p sleevePalette) {
 		t.oldLight = t.light
 		t.light = coverLight(p)
 		t.field.far, t.field.near = weave(p, false), weave(p, true)
+		t.field.glow = poolOfLight(p)
 		t.palette = p
 		t.lightAt = u.g.Now
 	}

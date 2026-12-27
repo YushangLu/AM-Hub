@@ -117,7 +117,14 @@ func sealImage(path string) ([]byte, error) {
 
 func guestCmd(ctx context.Context, folder string, port int, login bool, libraryPort int) *exec.Cmd {
 	title, boot, display, serial := "AM Hub - wrapper-lite", "", "none", "null"
-	nic := "user,model=e1000"
+	// The bundled Linux kernel has virtio-net built in. The emulated e1000
+	// negotiates its link for seconds *after* the guest signals readiness,
+	// causing the initial storefront request to stall in port forwarding.
+	nic := "user,model=virtio-net-pci"
+	legacy := os.Getenv("AMHUB_COMPAT_VM") == "1"
+	if legacy {
+		nic = "user,model=e1000"
+	}
 	drive := "file=disk.img,format=raw,if=virtio"
 	if login {
 		title += " sign in"
@@ -128,14 +135,22 @@ func guestCmd(ctx context.Context, folder string, port int, login bool, libraryP
 		drive += ",snapshot=on"
 	}
 	g := guest()
+	// Try Windows Hypervisor Platform first. QEMU selects the next backend
+	// if WHPX cannot initialize. Keep the same CPU model and disks for
+	// login and playback, and allow TCG on older or nested Windows hosts.
+	accel := []string{"-accel", "tcg"}
+	if !legacy && windows.NewLazySystemDLL("WinHvPlatform.dll").NewProc("WHvGetCapability").Find() == nil {
+		accel = []string{"-accel", "whpx", "-accel", "tcg"}
+	}
 	args := []string{
-		"-L", filepath.Join(g, "bin"), "-name", title, "-accel", "tcg", "-cpu", "max", "-m", "512", "-smp", "2",
+		"-L", filepath.Join(g, "bin"), "-name", title, "-cpu", "max", "-m", "512", "-smp", "2",
 		"-kernel", filepath.Join(g, "vmlinuz-lite-qemu"),
 		"-initrd", filepath.Join(g, "lite-initramfs.cpio.gz"),
 		"-append", "console=ttyS0 quiet net.ifnames=0 biosdevname=0 rdinit=/musicdl-account" + boot,
 		"-monitor", "none", "-vga", "none", "-no-reboot", "-display", display,
 		"-serial", serial, "-nic", nic, "-drive", drive,
 	}
+	args = append(accel, args...)
 	if login {
 		args = append(args, "-serial", "file:stage")
 	} else {
@@ -294,7 +309,7 @@ func (s *Service) serve(ctx context.Context, port int, prompt LoginPrompt, ready
 	limit := time.NewTimer(bootLimit(login, false))
 	defer limit.Stop()
 	var link *libraryTransport
-	tick := time.NewTicker(180 * time.Millisecond)
+	tick := time.NewTicker(60 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		select {
@@ -314,7 +329,7 @@ func (s *Service) serve(ctx context.Context, port int, prompt LoginPrompt, ready
 					continue
 				}
 				limit.Reset(bootLimit(login, true))
-				tick.Reset(375 * time.Millisecond)
+				tick.Reset(200 * time.Millisecond)
 				if !login {
 					s.mu.Lock()
 					s.library = link

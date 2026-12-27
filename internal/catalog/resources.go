@@ -33,7 +33,7 @@ type attrs struct {
 
 	CanEdit                                                    bool
 	ExtendedAssetURLs                                          struct{ EnhancedHLS string }
-	LastModifiedDate                                           string
+	DateAdded, LastModifiedDate                                string
 	Name, ArtistName, AlbumName, CuratorName, URL, ReleaseDate string
 	GenreNames, AudioTraits                                    []string
 	DurationInMillis                                           float64
@@ -167,19 +167,23 @@ func (r resource) card(country string) (model.Card, bool) {
 	if lib && kind == "artist" && extra.Type == "artists" {
 		if card, ok := extra.card(country); ok {
 			card.Cover = first(card.Cover, a.cover())
+			card.Added = a.DateAdded
 			return card, true
 		}
 	}
 	var info []string
+	genre := ""
 	if len(a.GenreNames) > 0 {
-		info = append(info, a.GenreNames[0])
+		genre = a.GenreNames[0]
+		info = append(info, genre)
 	}
 	if len(a.ReleaseDate) >= 4 {
 		info = append(info, a.ReleaseDate[:4])
 	}
 	return model.Card{ID: r.ID, Kind: kind, Title: first(a.Name, extra.Attributes.Name, "未命名"), Artist: first(a.ArtistName, a.CuratorName, extra.Attributes.ArtistName),
 		Cover: first(a.cover(), extra.Attributes.cover()), URL: share{kind, r.ID, country, lib}.link(),
-		PlaylistArt: r.playlistArt(), Detail: strings.Join(info, " · "), Count: a.TrackCount}, true
+		Released: first(a.ReleaseDate, extra.Attributes.ReleaseDate), Added: a.DateAdded, Modified: a.LastModifiedDate, Genre: genre,
+		PlaylistArt: r.playlistArt(), Detail: strings.Join(info, " · "), Count: max(a.TrackCount, extra.Attributes.TrackCount)}, true
 }
 
 func (r resource) track(country string, parent resource) (model.Track, bool) {
@@ -202,7 +206,7 @@ func (r resource) track(country string, parent resource) (model.Track, bool) {
 	if !safeID.MatchString(code) {
 		return model.Track{}, false
 	}
-	t := model.Track{ID: code, LibraryID: libraryID, Title: first(a.Name, original.Name, "未命名"), Artist: first(a.ArtistName, original.ArtistName, parent.Attributes.ArtistName),
+	t := model.Track{ID: code, LibraryID: libraryID, Released: first(a.ReleaseDate, original.ReleaseDate, parent.Attributes.ReleaseDate), Added: original.DateAdded, Title: first(a.Name, original.Name, "未命名"), Artist: first(a.ArtistName, original.ArtistName, parent.Attributes.ArtistName),
 		Album: first(a.AlbumName, original.AlbumName), Cover: first(a.cover(), original.cover(), parent.Attributes.cover()),
 		Region: country, Seconds: a.DurationInMillis / 1000, Number: a.TrackNumber, Disc: a.DiscNumber,
 		Available: catalogID.MatchString(code) && a.PlayParams != nil && !a.IsPrerelease}

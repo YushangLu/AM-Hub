@@ -8,7 +8,7 @@ import (
 // Levels describes the sound at the output playhead, before the user's
 // volume control. The visualizer doesn't change audio, seek or decode again.
 type Levels struct {
-	Energy, Bass, Treble, Attack float64
+	Energy, Bass, Treble, Attack, Kick float64
 }
 
 // Only the PCM reader writes the filters. Each 10 ms window is published in
@@ -21,6 +21,7 @@ type levelMeter struct {
 	low, smooth                       [6]float64
 	power, bass, treble               float64
 	peak, prior, priorBass, priorHigh float64
+	bassFloor                         float64
 }
 
 func (p *Player) Visualize(on bool) {
@@ -108,9 +109,13 @@ func (m *levelMeter) publish(id int64, samples float64) {
 	// Slow gain recovery keeps quiet recordings lively without amplifying silence.
 	m.peak = max(.035, m.peak*.995, energy)
 	attack := max(0., energy-m.prior, (bass-m.priorBass)*1.45, (high-m.priorHigh)*2.1)
+	// Distinguish a low-end onset from short high-frequency transients.
+	// A slower baseline lets a kick spanning multiple windows register once.
+	kick := max(0., bass-m.bassFloor) * 2.15
+	m.bassFloor += .18 * (bass - m.bassFloor)
 	m.prior, m.priorBass, m.priorHigh = energy, bass, high
 	q := func(v float64) uint64 { return uint64(255*min(1., v/m.peak) + .5) }
-	word := uint64(id)<<32 | q(energy)<<24 | q(bass*1.2)<<16 | q(high*2.1)<<8 | q(attack*2.25)
+	word := uint64(id)<<40 | q(kick)<<32 | q(energy)<<24 | q(bass*1.2)<<16 | q(high*2.1)<<8 | q(attack*2.25)
 	m.slots[id%int64(len(m.slots))].Store(word)
 }
 
@@ -122,7 +127,8 @@ func (m *levelMeter) at(rendered int64, rate, stride int) Levels {
 	decay := 1.
 	for i := int64(0); i < 12 && id > i; i++ {
 		v := m.slots[(id-i)%int64(len(m.slots))].Load()
-		if uint32(v>>32) == uint32(id-i) {
+		if v>>40 == uint64(id-i)&0xffffff {
+			l.Kick = max(l.Kick, float64(byte(v>>32))*decay/255)
 			l.Energy = max(l.Energy, float64(byte(v>>24))*decay/255)
 			l.Bass = max(l.Bass, float64(byte(v>>16))*decay/255)
 			l.Treble = max(l.Treble, float64(byte(v>>8))*decay/255)
@@ -137,5 +143,5 @@ func (m *levelMeter) at(rendered int64, rate, stride int) Levels {
 
 func (l Levels) Mix(other Levels, gain float64) Levels {
 	add := func(a, b float64) float64 { return min(1., a+gain*b) }
-	return Levels{add(l.Energy, other.Energy), add(l.Bass, other.Bass), add(l.Treble, other.Treble), add(l.Attack, other.Attack)}
+	return Levels{add(l.Energy, other.Energy), add(l.Bass, other.Bass), add(l.Treble, other.Treble), add(l.Attack, other.Attack), add(l.Kick, other.Kick)}
 }

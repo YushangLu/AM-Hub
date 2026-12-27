@@ -94,19 +94,29 @@ func (u *UI) paintSungLine(area R, b *verseBlock, color C, strength float64, cen
 		}
 		start := group[0]
 		x, y := float32(u.p(area.x))+float32(start.X)/64, float32(u.p(area.y))+float32(start.Y)
+		sx, skew, fade := 1., 0., 1.
 		if moving {
 			mid := float64(offset) + float64(g.Runes)*.5
-			// The leading edge rises slightly as it catches the light. On
-			// entry the letters settle from left to right in one gesture.
-			f := mid / float64(count)
-			sweep := math.Sin(math.Pi*strength) * (.16*f - .06)
-			rise := .058 * bell((mid-play)/width) * strength
-			y += float32((sweep - rise) * float64(em))
+			l := u.theatre.field.levels
+			// The highlight and the crest use the same sung grapheme.
+			roll := bell((mid - play) / width)
+			rise := (.042 + .059*l.Attack + .031*l.Treble) * roll * strength
+			y -= float32(rise * float64(em))
+			if !u.g.Now.Before(u.lyricManual) {
+				entry, exit := u.letterTurn(line.At, pos-u.lyricShift, end, mid/float64(count))
+				x += float32((.36*entry - .25*exit) * float64(em))
+				skew = .31*entry - .18*exit + .052*(mid-play)/width*roll
+				sx = 1 - .23*entry - .14*exit + .035*roll
+				fade = 1 - .66*entry - .73*exit
+			}
 		}
-		trans := op.Affine(f32.Affine2D{}.Offset(f32.Pt(x, y))).Push(ops)
+		transform := f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(float32(sx), 1)).Shear(f32.Point{}, float32(skew), 0).Offset(f32.Pt(x, y))
+		trans := op.Affine(transform).Push(ops)
 		shape := clip.Outline{Path: sh.Shape(group)}.Op().Push(ops)
 		if moving {
 			a, c := light(float64(offset)), light(float64(offset+int(g.Runes)))
+			a.A = byte(float64(a.A) * fade)
+			c.A = byte(float64(c.A) * fade)
 			if g.Flags&text.FlagTowardOrigin != 0 {
 				a, c = c, a
 			}

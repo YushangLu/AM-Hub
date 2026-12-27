@@ -281,6 +281,59 @@ func TestTheatreMotionContinuity(t *testing.T) {
 	}
 }
 
+func TestSoundPulses(t *testing.T) {
+	u := new(UI)
+	f := &u.theatre.field
+	f.resetTrack()
+	u.g.Now = time.Now()
+	frame := func(l player.Levels) {
+		u.progress.Playing = true
+		u.progress.Position += 1. / 30
+		u.progress.Levels = l
+		u.g.Now = u.g.Now.Add(time.Second / 30)
+		f.update(u)
+	}
+	frame(player.Levels{Energy: .8, Treble: .9, Attack: .8})
+	if f.pulses[0].weight != 0 {
+		t.Fatal("treble fired a kick")
+	}
+	drum := player.Levels{Energy: .8, Bass: .92, Kick: 1, Attack: 1}
+	frame(drum)
+	x, _ := f.pulses[0].travel(true)
+	for range 12 {
+		frame(drum)
+	}
+	y, light := f.pulses[0].travel(true)
+	if y <= x || light == 0 || f.pulses[1].weight != 0 {
+		t.Fatal("pulse missing or repeatedly triggered by level")
+	}
+	u.progress.Paused = true
+	before := f.pulses
+	frame(drum)
+	if before != f.pulses {
+		t.Fatal("motion continued while paused")
+	}
+	u.progress.Paused = false
+	u.db.ReduceMotion = true
+	frame(drum)
+	if f.pulses[0].weight != 0 || f.phase != 0 {
+		t.Fatal("motion under reduced motion")
+	}
+}
+func TestLetterTurn(t *testing.T) {
+	u := new(UI)
+	u.progress.Playing = true
+	a, _ := u.letterTurn(4, 4.18, 8, .1)
+	b, _ := u.letterTurn(4, 4.18, 8, .9)
+	if a >= b {
+		t.Fatal("letters moved as one block")
+	}
+	u.db.ReduceMotion = true
+	if x, y := u.letterTurn(4, 4.18, 8, .9); x != 0 || y != 0 {
+		t.Fatal("reduced motion")
+	}
+}
+
 func TestTheatreRects(t *testing.T) {
 	for _, sz := range [][2]int{{820, 560}, {1152, 648}, {1920, 1080}, {2560, 1080}, {3840, 2160}, {900, 1200}, {540, 960}, {1024, 1024}} {
 		w, h := sz[0], sz[1]

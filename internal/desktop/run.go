@@ -119,8 +119,8 @@ func Run() {
 			u.readOnly = true
 			u.navigate("local", "")
 		} else {
-			u.navigate("discover", "")
 			u.restoreAccount()
+			u.navigate("discover", "")
 		}
 		rendered := false
 		var ops op.Ops

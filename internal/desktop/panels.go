@@ -49,6 +49,10 @@ func (u *UI) currentPage() panelPage {
 }
 
 func (u *UI) pop(k string) {
+	if k == "sort" {
+		// Inspect available metadata once when opening a long library.
+		u.choices = u.orderActions()
+	}
 	if u.drawer == "signin" && k != "signin" {
 		u.closePop()
 	}
@@ -263,7 +267,12 @@ func (u *UI) modal() {
 		span := (width - 56) * u.inspect.done / len(u.inspect.rows)
 		u.box(R{x + 28, top - 1, max(span, 2), 3}, 2, accent)
 	}
-	u.panelRows(R{x + 16, top + 5, width - 20, u.H - top - 18}, actions)
+	area := R{x + 16, top + 5, width - 20, u.H - top - 18}
+	if kind == "sort" {
+		u.orderPanel(area, actions)
+		return
+	}
+	u.panelRows(area, actions)
 }
 
 // Keep point-of-use menus at the pointer (or the invoking button), including

@@ -5,7 +5,6 @@ import (
 	"github.com/YushangLu/AM-Hub/internal/locale"
 	"math"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -16,26 +15,25 @@ import (
 
 func (u *UI) visibleSongs(filter string) []T {
 	ts := u.songs()
+	order := u.screen.orders["songs"]
 	term := strings.ToLower(strings.TrimSpace(filter))
-	if len(ts) == 0 || term == "" && !u.sorting {
+	if len(ts) == 0 || term == "" && order == (listOrder{}) {
 		return ts
 	}
-	if u.shownSource == &ts[0] && len(ts) == u.shownCount && u.shownTerm == term && u.shownSorted == u.sorting {
+	if u.shownSource == &ts[0] && len(ts) == u.shownCount && u.shownTerm == term && u.shownOrder == order {
 		return u.shown
 	}
 	u.shownSource = &ts[0]
 	u.shownCount = len(ts)
 	u.shownTerm = term
-	u.shownSorted = u.sorting
+	u.shownOrder = order
 	u.shown = nil
 	for _, t := range ts {
 		if term == "" || strings.Contains(strings.ToLower(t.Title+" "+t.Album+" "+t.Artist), term) {
 			u.shown = append(u.shown, t)
 		}
 	}
-	if u.sorting {
-		sort.SliceStable(u.shown, func(i, j int) bool { return u.shown[i].Title < u.shown[j].Title })
-	}
+	applyOrder(u.shown, order, songKey)
 	return u.shown
 }
 
@@ -79,7 +77,7 @@ func (u *UI) library(v R, x, w, dy int) {
 	var cards []Card
 	for _, g := range groups {
 		if s.Tab == g.key {
-			cards = g.cards
+			cards = u.orderedCards(g.cards)
 		}
 	}
 	detail := p.Kind == "album" || p.Kind == "song" || p.Kind == "playlist" || p.Kind == "artist"
@@ -98,7 +96,7 @@ func (u *UI) library(v R, x, w, dy int) {
 			tabs = 39
 		}
 	}
-	if list && len(tracks) > 0 {
+	if list && len(tracks) > 0 || len(cards) > 1 {
 		capH = 44
 		if compact {
 			capH = 38
@@ -139,6 +137,7 @@ func (u *UI) library(v R, x, w, dy int) {
 		top := v.y
 		if detail {
 			if start+heading > top {
+				p.Songs = tracks
 				u.detailHeader(R{x, start, w, heading}, p)
 			}
 			top = max(top, start+heading)
@@ -151,7 +150,9 @@ func (u *UI) library(v R, x, w, dy int) {
 			top += tabs
 		}
 		if capH > 0 {
-			if u.selecting {
+			if !list {
+				u.cardOrderBar(R{x, top, w, capH})
+			} else if u.selecting {
 				u.selectBar(x, top+(capH-34)/2, w, tracks)
 			} else {
 				u.tableHead(R{x, top, w, capH})
@@ -303,7 +304,7 @@ func (u *UI) resultsTabs(r R, groups []resultGroup) {
 				u.screen.Offset = 0
 				u.selecting = false
 				u.selected = map[string]bool{}
-				u.sorting = false
+
 			}
 		}
 		x += width + min(38, r.w/(4*max(6, len(groups))))
@@ -542,7 +543,7 @@ func (u *UI) songHeight() int {
 
 func (u *UI) songColumns(x, w int) songColumns {
 	album := u.screen.Data.Kind == "album"
-	ranked := u.screen.Key == "charts" && !u.sorting
+	ranked := u.screen.Key == "charts" && u.screen.orders["songs"] == (listOrder{})
 	c := songColumns{rank: x, thumb: x + 3, thumbSize: min(44, u.songHeight()-16)}
 	if ranked || album || u.selecting {
 		c.thumb = x + 42
@@ -578,13 +579,11 @@ func (u *UI) tableHead(r R) {
 	u.text(R{col.tag, r.y, 70, r.h}, "音质", 12, dim, false, 1)
 	u.text(R{col.clock, r.y, 46, r.h}, "时长", 12, dim, false, 2)
 	cy := r.y + (r.h-34)/2
-	if u.screen.Data.Kind != "album" {
-		color, tip := sub, "按歌名排序"
-		if u.sorting {
-			color, tip = accent, "恢复原顺序"
-		}
-		u.button("sort", R{col.tools + 34, cy, 34, 34}, "sort", tip, 20, color, func() { u.sorting = !u.sorting; u.screen.Offset = 0 })
+	color := sub
+	if u.screen.orders["songs"] != (listOrder{}) {
+		color = accent
 	}
+	u.button("sort", R{col.tools + 34, cy, 34, 34}, "sort", "排序方式", 20, color, func() { u.pop("sort") })
 	u.button("choose", R{col.tools + 70, cy, 34, 34}, "box", "批量选择", 19, sub, u.selectMode)
 }
 
@@ -635,7 +634,7 @@ func (u *UI) rows(x, y, w int, viewport R, tracks []T) {
 			} else {
 				u.icon(lead, "circle", 21, dim)
 			}
-		} else if album || (u.screen.Key == "charts" && !u.sorting) {
+		} else if album || (u.screen.Key == "charts" && u.screen.orders["songs"] == (listOrder{})) {
 			n, color, size := strconv.Itoa(i+1), dim, 14
 			if album && t.Number > 0 {
 				n = strconv.Itoa(t.Number)

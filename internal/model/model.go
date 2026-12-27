@@ -2,6 +2,7 @@ package model
 
 // All durations in seconds. Kinds are singular, e.g. song, album, artist, playlist, music-video.
 type Track struct {
+	Released, Added                                                                      string `json:"-"`
 	LibraryID                                                                            string `json:"-"`
 	ArtWidth, ArtHeight                                                                  int
 	ID, Title, Artist, Album, Cover, URL, AlbumURL, Preview, Region, Path, Quality, Info string
@@ -18,6 +19,7 @@ type PlaylistArt struct {
 	Complete        bool
 }
 type Card struct {
+	Released, Added, Modified, Genre            string
 	PlaylistArt                                 *PlaylistArt `json:"-"`
 	ID, Kind, Title, Artist, Cover, URL, Detail string
 	Count                                       int

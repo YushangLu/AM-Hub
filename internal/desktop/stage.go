@@ -638,6 +638,11 @@ func (u *UI) lyricsPane(area R) {
 		i := max(0, active)
 		target := max(0, (v.edges[i]+v.edges[i+1]-area.h)/2)
 		switch {
+		case u.theatre.active && (!u.g.Now.Before(u.lyricManual) || st.scrubbing):
+			// The scroll coordinate is just the bookmark for manual browsing.
+			// A timed line never animates a column in the immersive view.
+			u.lyricOffset, st.target = target, target
+			st.followAt = time.Time{}
 		case u.lyricOffset < 0 || st.scrubbing:
 			u.lyricOffset = target
 			st.target = target
@@ -661,8 +666,12 @@ func (u *UI) lyricsPane(area R) {
 			st.target = target
 		}
 	}
-	focus := u.verseEase(st.highlight, 300)
 	u.scroll("lyric", area, &u.lyricOffset, v.height, func(y int) {
+		if timed && u.theatre.active && !u.g.Now.Before(u.lyricManual) {
+			u.spotlight(v, active, pos)
+			return
+		}
+		focus := u.verseEase(st.highlight, 300)
 		start := max(0, sort.SearchInts(v.edges, area.y-y)-1)
 		for j := start; j < len(u.lines); j++ {
 			row := R{area.x, y + v.edges[j], area.w - 13, v.edges[j+1] - v.edges[j]}

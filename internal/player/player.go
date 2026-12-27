@@ -67,6 +67,9 @@ func speaker(r io.Reader) (output, error) {
 	if err != nil {
 		return nil, err
 	}
+	if m, ok := r.(*metered); ok && m.stream != nil {
+		r = &mixReader{source: m}
+	}
 	out := c.NewPlayer(r)
 	out.SetBufferSize(bytesPerSecond / 10)
 	return out, nil
@@ -87,6 +90,8 @@ type Player struct {
 	wg           sync.WaitGroup
 }
 type stream struct {
+	plan      atomic.Pointer[mixPlan]
+	master    atomic.Uint64
 	meter     atomic.Pointer[levelMeter]
 	cancel    context.CancelFunc
 	wake      chan struct{}
@@ -472,7 +477,11 @@ func (p *Player) loop(ctx context.Context, s *stream, source string, live Source
 	counter.origin = start
 	var out output
 	if p.makeOutput != nil {
-		out, err = p.makeOutput(counter)
+		var reader io.Reader = counter
+		if !s.exclusive {
+			reader = &mixReader{source: counter}
+		}
+		out, err = p.makeOutput(reader)
 	} else {
 		out, err = openOutput(counter, s.rate, s.exclusive, &info)
 	}
@@ -500,7 +509,8 @@ func (p *Player) loop(ctx context.Context, s *stream, source string, live Source
 	for {
 		p.mu.Lock()
 		g, fading := p.gain(s)
-		paused, volume := p.state.Paused, volumeGain(p.volume)*g
+		paused, volume := p.state.Paused, volumeGain(p.volume)
+		s.master.Store(math.Float64bits(volume))
 		if fast != fading {
 			fast = fading
 			interval := 32 * time.Millisecond
@@ -545,7 +555,16 @@ func (p *Player) loop(ctx context.Context, s *stream, source string, live Source
 			}
 			if !p.state.Paused {
 				if v := s.meter.Load(); v != nil {
-					p.state.Levels = Levels{}.Mix(v.at(count-int64(buffered), s.rate, s.stride()), g)
+					l := v.at(count-int64(buffered), s.rate, s.stride())
+					if plan := s.plan.Load(); plan != nil {
+						b := plan.gains((count-int64(buffered))/int64(s.stride()), volume)
+						l.Bass *= b.low
+						l.Kick *= b.low
+						l.Treble *= b.high
+						l.Energy *= g
+						l.Attack *= max(b.low, b.mid, b.high)
+					}
+					p.state.Levels = l
 				}
 				p.state.Playing = !done && count > 0
 				p.state.Loading = !done && count == 0
@@ -553,7 +572,7 @@ func (p *Player) loop(ctx context.Context, s *stream, source string, live Source
 				if done {
 					p.state.Position = s.clock(start, counter.n.Load())
 				} else if count > 0 {
-					p.updateTransition(s, buffered)
+					p.updateTransition(s, buffered, (count-int64(buffered))/int64(s.stride()))
 				}
 			}
 			p.mu.Unlock()

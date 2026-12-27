@@ -273,6 +273,8 @@ func (u *UI) actions() (string, []action) {
 		})
 		add("folder", "扫描音乐文件夹", "", func() { u.pickFolder() })
 		return "导入音乐", a
+	case "sort":
+		return "排序方式", u.choices
 	case "quality":
 		for _, row := range [][3]string{{"hires", "ALAC 高解析度", fmt.Sprintf("最高 %d kHz", p.MaxHz/1000)}, {"alac", "ALAC 无损", "最高 48 kHz"}, {"atmos", "Dolby Atmos", "全景声"}, {"aac-lc", "AAC-LC", "立体声"}, {"aac", "AAC", "原生立体声"}, {"aac-binaural", "AAC 双耳混音", "适合耳机"}, {"aac-downmix", "AAC 立体声缩混", "空间音频转双声道"}} {
 			k := "circle"

@@ -305,6 +305,7 @@ func (u *UI) fullscreenPlayer() {
 	opacity := u.theatreActivity(l.reading)
 	t.field.update(u)
 	u.backgroundLight(pal)
+	u.backlight(l)
 	defer u.theatreSurface(opacity == 0)
 	u.ribbon(false, l)
 	front := hasArt && !l.solo && !l.stacked

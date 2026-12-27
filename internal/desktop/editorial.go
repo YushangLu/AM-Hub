@@ -301,7 +301,6 @@ func (u *UI) selectChart(tab string) {
 	u.screen.Tab = tab
 	u.screen.Offset = 0
 	u.selecting = false
-	u.sorting = false
 	u.selected = map[string]bool{}
 }
 

@@ -190,7 +190,7 @@ type verseBlock struct {
 func (u *UI) theatreVerses(v *verseLayout, timed bool) {
 	area := v.area
 	width := area.w - 22
-	size := max(20, min(108, width*11/100, area.h/8))
+	size := max(20, min(140, width*14/100, area.h/6))
 	if !timed {
 		size = max(17, size*2/3)
 	}
@@ -213,7 +213,7 @@ func (u *UI) theatreVerses(v *verseLayout, timed bool) {
 				b.subHeight, _ = u.typeExtent(b.translation, figureText, b.sub, width)
 				b.subHeight += b.size / 8
 			}
-			if b.size <= 17 || (b.height+b.subHeight <= area.h*39/100 && (count < 2 || b.size <= size*83/100)) {
+			if b.size <= 17 || (b.height+b.subHeight <= area.h*48/100 && (count < 2 || b.size <= size*83/100)) {
 				break
 			}
 			b.size = max(17, b.size*9/10)

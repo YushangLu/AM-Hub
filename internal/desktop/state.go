@@ -309,6 +309,7 @@ func (u *UI) scan(path string) {
 }
 
 type screen struct {
+	orders                map[string]listOrder
 	Key, Query, Tab       string
 	ShelfTitle, GenreName string
 	CardCover             string
@@ -394,7 +395,6 @@ func (u *UI) navigate(k, q string) {
 	u.deck.drag = queueDrag{}
 	u.deck.slide = queueSlide{}
 	u.selecting = false
-	u.sorting = false
 	if h := u.hits["scrollmain"]; h != nil {
 		h.wheel = time.Time{}
 	}
@@ -468,6 +468,7 @@ func (u *UI) navigate(k, q string) {
 	u.filter.SetText("")
 	u.shownSource = nil
 	u.shown = nil
+	u.sortedCards = cardView{}
 	u.wake()
 }
 func (s screen) canReload() bool {

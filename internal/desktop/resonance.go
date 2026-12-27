@@ -16,12 +16,18 @@ import (
 // Motion bends that texture in screen space, with continuous offsets across
 // neighbouring strips. Neither screen size nor frame rate affects texture memory.
 type resonance struct {
-	far, near, bevel   paint.ImageOp
-	levels             player.Levels
-	envelope           [4]spring
-	frameAt, lastSound time.Time
-	phase, pos, tx, ty float64
-	waveform           [256]uint8
+	far, near                     paint.ImageOp
+	bevel                         [4]paint.ImageOp
+	glow                          paint.ImageOp
+	pulses                        [4]soundPulse
+	shift                         [2][41]float64
+	driven                        bool
+	lastHit, lastAttack, baseline float64
+	levels                        player.Levels
+	envelope                      [4]spring
+	frameAt, lastSound            time.Time
+	phase, pos, tx, ty            float64
+	waveform                      [256]uint8
 }
 
 func (f *resonance) resetTrack() {
@@ -30,10 +36,14 @@ func (f *resonance) resetTrack() {
 	f.frameAt, f.lastSound = time.Time{}, time.Time{}
 	f.phase, f.pos = 0, -1
 	f.waveform = [256]uint8{}
+	f.clearPulses()
+	f.driven = false
 }
 
 func (f *resonance) update(u *UI) {
 	if u.db.ReduceMotion {
+		f.clearPulses()
+		f.driven = false
 		f.envelope = [4]spring{}
 		f.levels = player.Levels{}
 		f.phase, f.tx, f.ty = 0, 0, 0
@@ -59,6 +69,10 @@ func (f *resonance) update(u *UI) {
 		return
 	}
 	if st.Position != f.pos {
+		if st.Position < f.pos || st.Position-f.pos > .35 {
+			f.clearPulses()
+		}
+		f.onset(st.Position, st.Levels)
 		f.pos, f.lastSound = st.Position, now
 	} else if now.Sub(f.lastSound) > 64*time.Millisecond || now.IsZero() {
 		return
@@ -75,10 +89,11 @@ func (f *resonance) update(u *UI) {
 	}
 	l := &f.levels
 	l.Energy = drive(0, st.Levels.Energy, 5.5)
-	l.Bass = drive(1, st.Levels.Bass, 8)
-	l.Treble = drive(2, st.Levels.Treble, 7)
-	l.Attack = drive(3, st.Levels.Attack, 13)
-	f.phase += dt * (.57*math.Sqrt(l.Energy) + .25*l.Bass + .12*l.Treble + .24*l.Attack)
+	l.Bass = drive(1, st.Levels.Bass, 15)
+	l.Treble = drive(2, st.Levels.Treble, 12)
+	l.Attack = drive(3, st.Levels.Attack, 24)
+	f.phase += dt * (.54*math.Sqrt(l.Energy) + .78*l.Bass + .33*l.Treble + 1.19*l.Attack)
+	f.bend(dt)
 	if st.Duration > 0 {
 		k := min(len(f.waveform)-1, max(0, int(st.Position/st.Duration*float64(len(f.waveform)))))
 		f.waveform[k] = max(f.waveform[k], byte(255*min(1., st.Levels.Energy)))
@@ -87,24 +102,26 @@ func (f *resonance) update(u *UI) {
 
 // Each fold travels along the sheet. The slow layer lifts above the cover,
 // the closer one returns under it. Keep the text column almost still.
-func (f *resonance) lift(x float64, near bool) float64 {
+func (f *resonance) targetLift(x float64, near bool) float64 {
 	z, e := f.phase, f.levels
-	edge := 1 - .87*bell((x-.67)/.20)
+	edge := 1 - .70*bell((x-.67)/.18)
 	if near {
 		edge *= 1 - .64*bell((x-.305)/.093)
 		z = .83*z + 2.1
 	}
-	swell := (.049 + .018*e.Bass) * math.Sin(z-x*7.3)
+	swell := (.049 + .044*e.Bass) * math.Sin(z-x*7.3)
 	turn := .022 * math.Sin(.71*z+x*11.2)
-	detail := (.0045*e.Treble + .004*e.Attack) * math.Sin(18*x-1.7*z)
-	return edge * (swell + turn + detail)
+	detail := (.016*e.Treble + .009*e.Attack) * math.Sin(18*x-1.7*z)
+	return edge * (swell + turn + detail + f.wakeAt(x, near))
 }
+
+const sheetHeight, sheetMargin = 500, 58
 
 // Deposit light on a smooth sheet at subpixel precision. Crossing strands
 // brighten additively. The lyric and credit regions are shaded in the texture.
 func weave(p sleevePalette, near bool) paint.ImageOp {
-	const w, h = 1600, 500
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	const w, h = 1600, sheetHeight
+	img := image.NewRGBA(image.Rect(0, 0, w, h-2*sheetMargin))
 	var light [h]float64
 	base := tint(p.accent)
 	rim := mix(tint(p.top), ink, .43)
@@ -112,14 +129,9 @@ func weave(p sleevePalette, near bool) paint.ImageOp {
 		clear(light[:])
 		s := float64(x) / w
 		// Centre, spread and tension of the folded sheet.
-		mid := .447 + .309*bell((s-.217)/.155) - .123*bell((s-.82)/.164) + .082*bell((s-1)/.082)
-		span := .178*math.Cos(10.5*s-.176) + .053*math.Cos(18.6*s)
-		twist := .078 * math.Sin(14.5*s-.25)
-		gain := .89 - .72*bell((s-.692)/.18)
+		mid, span, twist := foldGeometry(s, near)
+		gain := 1.06 - .80*bell((s-.692)/.18)
 		if near {
-			mid = .61 - .258*bell((s-.07)/.102) + .087*math.Sin(8.94*s-1.82)
-			span = .161*math.Cos(11.3*s-.12) + .052*math.Sin(19*s-.4)
-			twist = .091 * math.Sin(13*s+1.08)
 			gain *= 1 - .76*bell((s-.28)/.10)
 		}
 		focus := .5 + .33*math.Sin(10*s)
@@ -140,13 +152,13 @@ func weave(p sleevePalette, near bool) paint.ImageOp {
 			if i >= 3 && i < h-3 {
 				v += .11*(light[i-1]+light[i+1]) + .046*(light[i-3]+light[i+3])
 			}
-			if v < .002 {
+			if i < sheetMargin || i >= h-sheetMargin || v < .002 {
 				continue
 			}
 			// Fade the outer strands before the fixed-height strip boundary.
-			a := gain * (1 - math.Exp(-1.45*v)) * min(1., float64(max(0, min(i, h-i-1)-59))/23.)
+			a := min(1., gain*(1-math.Exp(-1.80*v))) * min(1., float64(max(0, min(i, h-i-1)-59))/23.)
 			col := mix(c, ink, min(.79, (v-.48)*.32))
-			k := i*img.Stride + x*4
+			k := (i-sheetMargin)*img.Stride + x*4
 			img.Pix[k], img.Pix[k+1], img.Pix[k+2], img.Pix[k+3] = byte(float64(col.R)*a), byte(float64(col.G)*a), byte(float64(col.B)*a), byte(255*a)
 		}
 	}
@@ -187,14 +199,14 @@ func (u *UI) ribbon(near bool, l theatreLayout) {
 	bandHeight := int(h * length * .79)
 	y0 := height(0)
 	sx := float32(w / float64(im.Size().X))
-	sy := float32(h * length / float64(im.Size().Y))
+	sy := float32(h * length / sheetHeight)
 	for i := range strips {
 		left, right := i*sz.X/strips, (i+1)*sz.X/strips
 		y1 := height(float64(right) / w)
 		slope := (y1 - y0) / float64(max(1, right-left))
 		topPx := max(0, min(sz.Y-bandHeight, int((y0+y1)*.5+.107*h*length)))
 		c := clip.Rect(image.Rect(left, topPx, right, topPx+bandHeight)).Push(u.g.Ops)
-		m := f32.NewAffine2D(sx, 0, 0, sx*float32(slope), sy, float32(y0-float64(left)*slope))
+		m := f32.NewAffine2D(sx, 0, 0, sx*float32(slope), sy, float32(y0-float64(left)*slope)+sheetMargin*sy)
 		st := op.Affine(m).Push(u.g.Ops)
 		im.Add(u.g.Ops)
 		paint.PaintOp{}.Add(u.g.Ops)
@@ -202,6 +214,7 @@ func (u *UI) ribbon(near bool, l theatreLayout) {
 		c.Pop()
 		y0 = y1
 	}
+	u.reflections(near, top, length, l)
 }
 
 func (u *UI) glassTransform(r R) func() {
@@ -228,7 +241,7 @@ func (u *UI) squareLayer(r R, im paint.ImageOp) {
 
 func (u *UI) prism(r R, pic paint.ImageOp) {
 	f := &u.theatre.field
-	if f.bevel.Size().X == 0 {
+	if f.bevel[0].Size().X == 0 {
 		f.bevel = glassBevel()
 	}
 	rim := max(2, r.w/40)
@@ -238,55 +251,75 @@ func (u *UI) prism(r R, pic paint.ImageOp) {
 	} else {
 		u.image(r, 0, pic)
 	}
-	u.squareLayer(r.shrink(-rim), f.bevel)
+	outer := r.shrink(-rim)
+	k := float32(u.p(outer.w)) / bevelSize
+	for i, tile := range f.bevel {
+		corner := bevelRects[i].Min
+		x := float32(u.p(outer.x)) + float32(corner.X)*k
+		y := float32(u.p(outer.y)) + float32(corner.Y)*k
+		tr := op.Affine(f32.NewAffine2D(k, 0, x, 0, k, y)).Push(u.g.Ops)
+		tile.Add(u.g.Ops)
+		paint.PaintOp{}.Add(u.g.Ops)
+		tr.Pop()
+	}
 }
 
-// Precompose the machined edge, polished faces and fluted spine. The
-// centre stays entirely transparent so it never washes out the cover.
-func glassBevel() paint.ImageOp {
-	const n = 840
-	img := image.NewRGBA(image.Rect(0, 0, n, n))
+// Retain the exact texels of the four edges, without backing the
+// transparent centre of the sleeve with a second full-size bitmap.
+const bevelSize = 840
+
+var bevelRects = [4]image.Rectangle{
+	image.Rect(0, 0, bevelSize, 25), image.Rect(0, bevelSize-25, bevelSize, bevelSize),
+	image.Rect(0, 25, 104, bevelSize-25), image.Rect(bevelSize-25, 25, bevelSize, bevelSize-25),
+}
+
+func glassBevel() (result [4]paint.ImageOp) {
+	const n = bevelSize
 	values := [...]byte{94, 136, 216, 243, 218, 242, 245, 236, 237, 236, 244, 231, 236, 244, 243, 248, 245, 232, 220, 202, 134, 103, 72, 36, 19}
-	for y := range n {
-		for x := range n {
-			dx, dy := min(x, n-1-x), min(y, n-1-y)
-			d := min(dx, dy)
-			if dx < 23 && dy < 23 {
-				d = 23 - int(math.Round(math.Hypot(float64(23-dx), float64(23-dy))))
-			}
-			if d < 0 {
-				continue
-			}
-			if d >= len(values) {
-				if x >= 104 {
+	for side, r := range bevelRects {
+		img := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				dx, dy := min(x, n-1-x), min(y, n-1-y)
+				d := min(dx, dy)
+				if dx < 23 && dy < 23 {
+					d = 23 - int(math.Round(math.Hypot(float64(23-dx), float64(23-dy))))
+				}
+				if d < 0 {
 					continue
 				}
-				i := float64((x-25)%16) / 16
-				a := 1 - float64(x)/122
-				if i < .36 {
-					img.Set(x, y, alpha(ink, byte(147*a*(1-i/.36))))
-				} else {
-					img.Set(x, y, alpha(rgb(0x261927), byte(130*a*i*i*i)))
+				if d >= len(values) {
+					if x >= 104 {
+						continue
+					}
+					i := float64((x-25)%16) / 16
+					a := 1 - float64(x)/122
+					if i < .36 {
+						img.Set(x-r.Min.X, y-r.Min.Y, alpha(ink, byte(147*a*(1-i/.36))))
+					} else {
+						img.Set(x-r.Min.X, y-r.Min.Y, alpha(rgb(0x261927), byte(130*a*i*i*i)))
+					}
+					continue
 				}
-				continue
+				s := float64(x+y) / n
+				k := bell((s-.26)/.049) + bell((s-.82)/.065) + bell((s-1.45)/.048)
+				core := mix(rgb(0xe9b088), rgb(0x85aece), .5+.5*math.Sin(s*16))
+				bright := .45 + .33*math.Sin(s*14+float64(d)*.23) + .14*math.Cos(s*27)
+				col := mix(rgb(0x120f1f), core, bright)
+				if d == 2 || d == 3 || d == 10 || d == 11 || d == 18 || d == 19 || d >= 21 {
+					col = ink
+				}
+				if d >= 5 && d <= 8 || d == 15 || d == 16 {
+					col = mix(col, rgb(0x180e15), .68)
+				}
+				col = mix(col, ink, k*.97)
+				col.A = values[d]
+				img.Set(x-r.Min.X, y-r.Min.Y, col)
 			}
-			s := float64(x+y) / n
-			k := bell((s-.26)/.049) + bell((s-.82)/.065) + bell((s-1.45)/.048)
-			core := mix(rgb(0xe9b088), rgb(0x85aece), .5+.5*math.Sin(s*16))
-			bright := .45 + .33*math.Sin(s*14+float64(d)*.23) + .14*math.Cos(s*27)
-			col := mix(rgb(0x120f1f), core, bright)
-			if d == 2 || d == 3 || d == 10 || d == 11 || d == 18 || d == 19 || d >= 21 {
-				col = ink
-			}
-			if d >= 5 && d <= 8 || d == 15 || d == 16 {
-				col = mix(col, rgb(0x180e15), .68)
-			}
-			col = mix(col, ink, k*.97)
-			col.A = values[d]
-			img.Set(x, y, col)
 		}
+		result[side] = paint.NewImageOp(img)
 	}
-	return paint.NewImageOp(img)
+	return result
 }
 
 // Only plot the energy actually measured on this playthrough. The unplayed

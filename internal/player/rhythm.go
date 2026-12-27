@@ -17,7 +17,9 @@ const (
 
 type envelope struct {
 	mu             sync.Mutex
-	blocks         [analysisBlocks]float64
+	blocks, lows   [analysisBlocks]float64
+	low            [6]float64
+	bass           float64
 	count, samples int
 	sum, peak      float64
 	partial        [24]byte
@@ -47,11 +49,19 @@ func (a *envelope) feedFrames(b []byte, stride int) {
 		}
 		for ch := 0; ch < stride; ch += 4 {
 			sample := sample32(f[ch:])
+			if !finite(sample) {
+				sample = 0
+			}
+			lp := &a.low[ch/4]
+			*lp += .021 * (sample - *lp)
+			a.bass += *lp * *lp
 			a.sum += sample * sample
 			a.peak = max(a.peak, math.Abs(sample))
 		}
 		a.samples++
 		if a.samples == blockFrames {
+			a.lows[a.count%analysisBlocks] = math.Sqrt(a.bass / float64((stride/4)*blockFrames))
+			a.bass = 0
 			a.blocks[a.count%analysisBlocks] = math.Sqrt(a.sum / float64((stride/4)*blockFrames))
 			a.samples, a.sum = 0, 0
 			a.count++
@@ -60,6 +70,8 @@ func (a *envelope) feedFrames(b []byte, stride int) {
 }
 
 type rhythm struct {
+	accent                           float64
+	bar                              bool
 	level, tail, lead, period, phase float64
 	end, gap, head, body, peak       float64
 }
@@ -69,9 +81,10 @@ type rhythm struct {
 func (a *envelope) scan(end float64) rhythm {
 	a.mu.Lock()
 	n := min(analysisBlocks, a.count)
-	var v [analysisBlocks]float64
+	var v, bass [analysisBlocks]float64
 	for j := range n {
 		v[j] = a.blocks[(a.count-n+j)%analysisBlocks]
+		bass[j] = a.lows[(a.count-n+j)%analysisBlocks]
 	}
 	end -= float64(a.samples) / sampleRate
 	peak := a.peak
@@ -138,19 +151,23 @@ func (a *envelope) scan(end float64) rhythm {
 	var pulses [analysisBlocks]float64
 	energy := 0.
 	for j := 2; j < n; j++ {
-		pulses[j] = max(0, v[j]-(v[j-1]+v[j-2])*.5-r.level*.08)
+		// A kick can be buried under a sustained vocal or a string pad.
+		// Combine low-band and broadband attacks without folding stereo to mono.
+		pulses[j] = max(0, v[j]-(v[j-1]+v[j-2])*.5-r.level*.08) +
+			1.35*max(0, bass[j]-(bass[j-1]+bass[j-2])*.5-r.level*.035)
 		energy += pulses[j] * pulses[j]
 	}
 	if energy < r.level*r.level*.25 {
 		return r
 	}
-	best, lag := .24, 0
+	best, lag := .29, 0
 	for d := 32; d <= min(94, n/3); d++ {
 		dot := 0.
 		for j := d; j < n; j++ {
-			dot += pulses[j] * pulses[j-d]
+			i := j - d
+			dot += pulses[j] * max(pulses[i], .76*pulses[max(0, i-1)], .76*pulses[i+1])
 		}
-		if score := dot / energy; score > best {
+		if score := dot / energy; score > best && (lag == 0 || d != lag*2 || score > best*1.16) {
 			lag, best = d, score
 		}
 	}
@@ -169,6 +186,8 @@ func (a *envelope) scan(end float64) rhythm {
 		}
 	}
 	count, sx, sy, sxx, sxy := 0., 0., 0., 0., 0.
+	var accents, hits [4]float64
+	syy := 0.
 	for j := anchor; j < n; j += lag {
 		k := j
 		for i := max(0, j-4); i <= min(n-1, j+4); i++ {
@@ -180,16 +199,38 @@ func (a *envelope) scan(end float64) rhythm {
 			continue
 		}
 		x, y := float64(j/lag), float64(k)
+		accents[int(x)%4] += pulses[k]
+		hits[int(x)%4]++
+		syy += y * y
 		count++
 		sx += x
 		sy += y
 		sxx += x * x
 		sxy += x * y
 	}
-	if count >= 4 {
+	if count >= 4 && count*float64(lag) >= float64(n)*.46 {
 		step := (count*sxy - sx*sy) / (count*sxx - sx*sx)
+		intercept := (sy - step*sx) / count
+		// Reject accidental correlations whose beat positions scatter.
+		if (syy-intercept*sy-step*sxy)/count > 4.84 {
+			return r
+		}
 		r.period = step / 100
-		r.phase = end - float64(n)/100 + (sy-step*sx)/count/100
+		r.phase = end - float64(n)/100 + intercept/100
+		top, runner := 0., 0.
+		for k, v := range accents {
+			if hits[k] < 2 {
+				continue
+			}
+			score := v / hits[k]
+			if score > top {
+				runner, top = top, score
+				r.accent = r.phase + float64(k)*r.period
+			} else {
+				runner = max(runner, score)
+			}
+		}
+		r.bar = runner > 0 && top > 1.28*runner && count >= 8
 	}
 	return r
 }
@@ -208,7 +249,11 @@ func gain(x float64) float64 {
 	return math.Sin(x*math.Pi/2) * (1 - .026*math.Sin(x*math.Pi))
 }
 
-type blendShape struct{ early, trimIn, trimOut, peakIn, peakOut float64 }
+type blendShape struct {
+	early, trimIn, trimOut, peakIn, peakOut float64
+	beat, pivot                             float64
+	dense                                   bool
+}
 
 func (s blendShape) rise(x float64) float64 {
 	x = min(1, max(0, x))
@@ -272,10 +317,16 @@ func planCue(out, in rhythm, duration float64) cue {
 		c.shape.trimIn = min(.185, max(0, bias-.30)*.115)
 		c.shape.trimOut = min(.125, max(0, -bias-.45)*.075)
 	}
+	c.shape.dense = out.body > .105 && in.head > .105
 	beat := false
 	if out.period > 0 && in.period > 0 {
 		ratio := in.period / out.period
-		if math.Abs(ratio-1) <= .045 && !fading && c.skip < 1.2 {
+		if ratio > 1.85 {
+			ratio *= .5
+		} else if ratio < .545 {
+			ratio *= 2
+		}
+		if math.Abs(ratio-1) <= .06 && !fading && c.skip < 1.2 {
 			beat = true
 			c.rate = ratio
 			overlap = 8 * out.period
@@ -290,11 +341,37 @@ func planCue(out, in rhythm, duration float64) cue {
 	c.at = c.until - overlap
 	if beat {
 		first := out.phase - (in.phase-c.skip)/c.rate
-		c.at = first + math.Round((c.at-first)/out.period)*out.period
+		step := max(out.period, in.period/c.rate)
+		grid := func(anchor, period float64) float64 { return anchor + math.Round((c.at-anchor)/period)*period }
+		at := grid(first, step)
+		if out.bar && in.bar && math.Abs(in.period/c.rate-out.period) < .005 {
+			aligned := grid(out.accent-(in.accent-c.skip)/c.rate, 4*step)
+			if c.until-aligned >= 2.25 && c.until-aligned <= 5.75-c.skip && aligned >= duration-9.35 {
+				at = aligned
+			}
+		}
+		c.at = at
+		c.shape.beat = step
+		c.shape.pivot = out.phase
+		if out.bar {
+			c.shape.pivot = out.accent
+		}
 	}
 	// Leave pre-roll for slower decoders. Prefer shortening a crossfade to
 	// playing several seconds of padding at the end of a file.
 	c.at = max(duration-9.35, c.at)
+	if beat {
+		period := c.shape.beat
+		if out.bar {
+			period *= 4
+		}
+		center := (c.at + c.until) * .5
+		target := c.shape.pivot + math.Round((center-c.shape.pivot)/period)*period
+		if math.Abs(target-center) > (c.until-c.at)*.24 {
+			target = out.phase + math.Round((center-out.phase)/out.period)*out.period
+		}
+		c.shape.pivot = target
+	}
 	return c
 }
 

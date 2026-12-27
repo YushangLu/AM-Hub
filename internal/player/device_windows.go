@@ -382,6 +382,8 @@ func (w *winOutput) run(s *sessionOut) error {
 	started, eof := false, false
 	total := int64(0)
 	previous := -1.
+	var eq deckEQ
+	m, _ := w.source.(*metered)
 	var tick *time.Ticker
 	defer func() {
 		if tick != nil {
@@ -439,13 +441,16 @@ func (w *winOutput) run(s *sessionOut) error {
 			}
 		}
 		if n > 0 {
+			target := math.Float64frombits(w.volume.Load())
+			if m != nil && m.stream != nil && !m.stream.exclusive {
+				eq.render(buf[:n], total/int64(width), width, m.stream.plan.Load(), target)
+			}
 			var ptr *byte
 			count := uintptr(n / width)
 			if s.render.call(3, count, uintptr(unsafe.Pointer(&ptr))) != 0 || ptr == nil {
 				return errDevice
 			}
 			dest := unsafe.Slice(ptr, int(count)*int(s.format.Align))
-			target := math.Float64frombits(w.volume.Load())
 			if previous < 0 {
 				previous = target
 			}

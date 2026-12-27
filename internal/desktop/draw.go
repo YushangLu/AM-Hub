@@ -254,48 +254,49 @@ type UI struct {
 	optionTitle string
 	listChoices []Card
 	Core
-	g                                 layout.Context
-	th                                *material.Theme
-	W, H                              int
-	scale                             float32
-	hits                              map[string]*hit
-	icons                             map[iconKey]*widget.Icon
-	imgs                              *Artwork
-	playlistImages                    playlistCovers
-	frame                             uint64
-	search, input, filter             widget.Editor
-	focus                             string
-	intent                            func()
-	toast                             string
-	until                             time.Time
-	shown                             []T
-	shownSource                       *T
-	shownCount                        int
-	shownSorted                       bool
-	shownTerm                         string
-	drawer                            string
-	menuTrack                         T
-	popupTime                         time.Time
-	full, overlay, selecting, sorting bool
-	playerTab                         string
-	lyricOffset                       int
-	lyricManual                       time.Time
-	margin, top, viewH                int
-	modalScroll, queueScroll          int
-	hero                              int
-	selection                         []T
-	inspect                           albumCheck
-	removing                          bool
-	confirmTitle, confirmInfo         string
-	confirmAction                     func()
-	editTitle, editHint               string
-	submitEdit                        func(string)
-	tip                               string
-	tipAt                             R
-	volumeBefore                      float64
-	lastUse                           time.Time
-	playArt                           string
-	trackTime                         time.Time
+	g                         layout.Context
+	th                        *material.Theme
+	W, H                      int
+	scale                     float32
+	hits                      map[string]*hit
+	icons                     map[iconKey]*widget.Icon
+	imgs                      *Artwork
+	playlistImages            playlistCovers
+	frame                     uint64
+	search, input, filter     widget.Editor
+	focus                     string
+	intent                    func()
+	toast                     string
+	until                     time.Time
+	shown                     []T
+	shownSource               *T
+	shownCount                int
+	shownOrder                listOrder
+	sortedCards               cardView
+	shownTerm                 string
+	drawer                    string
+	menuTrack                 T
+	popupTime                 time.Time
+	full, overlay, selecting  bool
+	playerTab                 string
+	lyricOffset               int
+	lyricManual               time.Time
+	margin, top, viewH        int
+	modalScroll, queueScroll  int
+	hero                      int
+	selection                 []T
+	inspect                   albumCheck
+	removing                  bool
+	confirmTitle, confirmInfo string
+	confirmAction             func()
+	editTitle, editHint       string
+	submitEdit                func(string)
+	tip                       string
+	tipAt                     R
+	volumeBefore              float64
+	lastUse                   time.Time
+	playArt                   string
+	trackTime                 time.Time
 }
 
 func (u *UI) p(x int) int { return int(math.Round(float64(x) * float64(u.scale))) }

@@ -46,6 +46,7 @@ func (p *Player) Detach() {
 	defer p.mu.Unlock()
 	if p.active != nil {
 		p.active.to = nil
+		p.active.plan.Store(nil)
 		p.active.watch.Store(nil)
 		p.notify()
 	}
@@ -140,7 +141,7 @@ func (s *stream) clock(start float64, n int64) float64 {
 
 // The outgoing player is always locked first. A successor has no outgoing
 // link until it is promoted, so there is no reverse lock acquisition.
-func (p *Player) updateTransition(s *stream, buffered int) {
+func (p *Player) updateTransition(s *stream, buffered int, rendered int64) {
 	j := s.to
 	if j == nil {
 		return
@@ -184,6 +185,7 @@ func (p *Player) updateTransition(s *stream, buffered int) {
 	defer next.mu.Unlock()
 	if j.launched {
 		if next.state.Error != "" || next.state.Ended {
+			s.plan.Store(nil)
 			p.state.Mixing = false
 			p.state.Handoff = false
 			s.to = nil
@@ -205,6 +207,12 @@ func (p *Player) updateTransition(s *stream, buffered int) {
 	j.end = max(pos+min(.55, left*.85), a.cue.until)
 	j.end = min(j.end, j.duration-min(.06, left*.1))
 	j.shape = a.cue.shape
+	outPlan := planBands(j.shape, j.start, j.end)
+	inPlan := outPlan
+	outPlan.start = rendered
+	inPlan.incoming = true
+	s.plan.Store(&outPlan)
+	next.active.plan.Store(&inPlan)
 	a.fade = j.end - j.start
 	a.holding = false
 	next.state.Primed = false
@@ -213,8 +221,8 @@ func (p *Player) updateTransition(s *stream, buffered int) {
 	next.notify()
 }
 
-// Fade against rendered time, not lyric time. Stretching the intro changes
-// the latter, which used to make one deck reach full level too early.
+// Broadband estimate for the visualizer and the faster transport tick.
+// The audible handoff runs per band at device submission, in PCM frames.
 func (p *Player) gain(s *stream) (float64, bool) {
 	if j := s.to; j != nil && j.launched {
 		x := (p.state.Position - j.start) / (j.end - j.start)
@@ -243,6 +251,7 @@ func (p *Player) FullGain() {
 	defer p.mu.Unlock()
 	if p.active != nil {
 		p.active.intro.fade = 0
+		p.active.plan.Store(nil)
 		p.notify()
 	}
 }

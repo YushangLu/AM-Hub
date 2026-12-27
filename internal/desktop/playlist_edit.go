@@ -75,6 +75,7 @@ func (u *UI) confirmRemoval(tracks []T) {
 						}
 					}
 					refresh(&u.screen)
+					u.sortedCards = cardView{}
 					for j := range u.history {
 						refresh(&u.history[j])
 					}

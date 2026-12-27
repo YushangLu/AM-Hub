@@ -223,7 +223,8 @@ func TestGestures(t *testing.T) {
 	if v := u.visibleSongs(u.filter.Text()); len(v) != 1 || v[0].Title != "Z" {
 		t.Fatal("filter")
 	}
-	u.sorting = true
+	tap("sort")
+	tap("sort-item2")
 	if v := u.visibleSongs(""); len(v) != 2 || v[0].Title != "A" || u.db.Local[0].Title != "Z" {
 		t.Fatal("sorted source mutated")
 	}
