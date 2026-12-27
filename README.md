@@ -128,7 +128,7 @@ Optional tests that need a real audio device, network access or private services
 
 ## Release builds
 
-Update the first line of the [release notes](packaging/windows/RELEASE_NOTES.md) and push the matching `vYYYY.MM.DD.N` tag, for example `v2026.12.27.1`. The [Windows workflow](.github/workflows/release.yml) verifies the tag. The [build script](packaging/windows/build.ps1) uses the same version in the installer, package filenames and `INSTALL.txt`. Local builds read the version from the release notes.
+Update the first line of the [release notes](packaging/windows/RELEASE_NOTES.md) and push the matching `vYYYY.MM.DD.N` tag, for example `v2026.12.27.1`. The [Windows workflow](.github/workflows/release.yml) verifies the tag. The [build script](packaging/windows/build.ps1) uses the same version in the installer, package filenames and `INSTALL.txt`. Local builds read the version from the release notes. To test the packages without creating or changing a release, choose **Run workflow** on the [Actions page](https://github.com/YushangLu/AM-Hub/actions/workflows/release.yml).
 
 The workflow builds AM Hub and AMDL from source, verifies the pinned wrapper-lite dependency and bundles FFmpeg 7.1. Before publishing, it starts the account service on a blank disk, checks the sign-in prompts and bundled media tools, inspects the installer manifest and tests the ZIP archive. GitHub Releases receives the installer, portable ZIP, `INSTALL.txt` and `SHA256SUMS.txt`.
 

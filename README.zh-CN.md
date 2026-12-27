@@ -128,7 +128,7 @@ sudo apt-get install build-essential pkg-config libwayland-dev libx11-dev libx11
 
 ## 发布构建
 
-在 [发布说明](packaging/windows/RELEASE_NOTES.md) 首行写好版本，推送匹配的 `vYYYY.MM.DD.N` 标签（如 `v2026.12.27.1`）。[Windows 工作流](.github/workflows/release.yml) 会核对标签，再由 [构建脚本](packaging/windows/build.ps1) 将同一版本写入安装器、便携包文件名和 `INSTALL.txt`。本地构建直接读取发布说明中的版本。
+在 [发布说明](packaging/windows/RELEASE_NOTES.md) 首行写好版本，推送匹配的 `vYYYY.MM.DD.N` 标签（如 `v2026.12.27.1`）。[Windows 工作流](.github/workflows/release.yml) 会核对标签，再由 [构建脚本](packaging/windows/build.ps1) 将同一版本写入安装器、便携包文件名和 `INSTALL.txt`。本地构建直接读取发布说明中的版本。在 [Actions 页面](https://github.com/YushangLu/AM-Hub/actions/workflows/release.yml) 选择 **Run workflow** 可单独验证打包流程，手动运行只生成工作流工件，不会创建或覆盖 Release。
 
 工作流从源码构建 AM Hub 和 AMDL，校验固定的 wrapper-lite 依赖并随包提供 FFmpeg 7.1。发布前会用空白磁盘测试账号服务和登录提示，检查随包媒体工具、安装器清单和 ZIP 完整性。通过后将安装程序、便携 ZIP、`INSTALL.txt` 和 `SHA256SUMS.txt` 上传到 GitHub Releases。
 
