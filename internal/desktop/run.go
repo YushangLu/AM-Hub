@@ -61,6 +61,7 @@ func newUI(dir string, wake func()) *UI {
 	u.serviceInstalled, u.sessionSaved = u.svc.Installed(), u.svc.HasSession()
 	u.audio.SetVolume(data.Volume)
 	u.audio.SetExclusive(data.Exclusive)
+	u.audio.SetOutputDevice(data.OutputDevice)
 	u.reindex()
 	u.search.SingleLine = true
 	u.search.Submit = true

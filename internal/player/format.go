@@ -9,11 +9,49 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
+
+// An empty ID follows Windows. Friendly names are for display only, as two
+// connected devices can have the same name.
+type OutputDevice struct {
+	ID, Name string
+}
+
+// Each decoder (including a primed AutoMix voice) owns a route. UI requests
+// coalesce and never wait for a driver on the COM thread.
+type deviceRoute struct {
+	request atomic.Pointer[OutputDevice]
+	changed chan struct{}
+	current atomic.Pointer[Signal]
+}
+
+func (r *deviceRoute) wanted() OutputDevice {
+	if d := r.request.Load(); d != nil {
+		return *d
+	}
+	return OutputDevice{}
+}
+
+// SetOutputDevice redirects current and future playback without reopening
+// the decoder. Pass an empty OutputDevice to follow the system default.
+func (p *Player) SetOutputDevice(device OutputDevice) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.device = device
+	if s := p.active; s != nil {
+		s.route.request.Store(&device)
+		select {
+		case s.route.changed <- struct{}{}:
+		default:
+		}
+	}
+}
 
 // Signal describes the decoded track and the endpoint separately. A requested
 // setting is never evidence of what played.
 type Signal struct {
+	Device                 OutputDevice
 	Codec                  string
 	Atmos, AtmosFallback   bool
 	Kbps, Channels         int

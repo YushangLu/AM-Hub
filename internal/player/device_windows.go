@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"sync/atomic"
 	"syscall"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -94,18 +93,6 @@ func formats(rate, depth int) []waveFormat {
 	return result
 }
 
-func defaultDevice() (*com, error) {
-	var devices, endpoint *com
-	hr, _, _ := coCreate.Call(uintptr(unsafe.Pointer(&enumClass)), 0, 23, uintptr(unsafe.Pointer(&enumIID)), uintptr(unsafe.Pointer(&devices)))
-	if uint32(hr) != 0 || devices == nil {
-		return nil, errDevice
-	}
-	defer devices.release()
-	if devices.call(4, 0, 0, uintptr(unsafe.Pointer(&endpoint))) != 0 || endpoint == nil {
-		return nil, errDevice
-	}
-	return endpoint, nil
-}
 func activate(d *com) *com {
 	var c *com
 	if d.call(3, uintptr(unsafe.Pointer(&audioIID)), 23, 0, uintptr(unsafe.Pointer(&c))) != 0 {
@@ -118,6 +105,7 @@ type sessionOut struct {
 	audio, render *com
 	frames        uint32
 	format        waveFormat
+	exclusive     bool
 }
 
 func (s *sessionOut) release() {
@@ -148,14 +136,14 @@ func mask51(m *waveFormat) uint32 {
 	}
 	return 0
 }
-func surroundLayout() uint32 {
+func surroundLayout(device OutputDevice) uint32 {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if e := windows.CoInitializeEx(0, windows.COINIT_MULTITHREADED); e != nil && !errors.Is(e, syscall.Errno(windows.S_FALSE)) {
 		return 0
 	}
 	defer windows.CoUninitialize()
-	d, err := defaultDevice()
+	d, err := selectedDevice(device)
 	if err != nil {
 		return 0
 	}
@@ -230,16 +218,12 @@ func exclusiveClient(d *com, rate, depth int, layout uint32) (*com, waveFormat, 
 	return nil, empty, "设备不支持原始格式"
 }
 
-func newSession(rate int, exclusive bool, f *Signal) (*sessionOut, error) {
-	d, err := defaultDevice()
-	if err != nil {
-		return nil, err
-	}
-	defer d.release()
+func newSession(d *com, rate int, exclusive bool, f *Signal) (*sessionOut, error) {
 	s := &sessionOut{}
 	if exclusive {
 		s.audio, s.format, f.Notice = exclusiveClient(d, rate, f.Bits, f.layout)
 		if s.audio != nil {
+			s.exclusive = true
 			f.OutputRate = rate
 			f.OutputBits = int(s.format.Valid)
 			f.Exclusive = true
@@ -254,6 +238,11 @@ func newSession(rate int, exclusive bool, f *Signal) (*sessionOut, error) {
 		var mix *waveFormat
 		if s.audio.call(8, uintptr(unsafe.Pointer(&mix))) == 0 && mix != nil {
 			f.OutputRate = int(mix.Rate)
+			// Keep the existing decoder's 5.1 input. The Windows shared
+			// mixer downmixes it when the new speakers are stereo.
+			if f.Channels == 6 && mix.Channels <= 2 {
+				f.Channels = 2
+			}
 			windows.CoTaskMemFree(unsafe.Pointer(mix))
 		}
 		s.format = withLayout(stereoFormat(rate, 32, 32, true), f.layout)
@@ -274,6 +263,9 @@ func newSession(rate int, exclusive bool, f *Signal) (*sessionOut, error) {
 }
 
 type winOutput struct {
+	route                 *deviceRoute
+	exclusive             bool
+	sourceInfo            Signal
 	source                io.Reader
 	rate                  int
 	volume                atomic.Uint64
@@ -307,8 +299,8 @@ func (w *winOutput) Err() error {
 }
 func (w *winOutput) Close() error { close(w.quit); <-w.done; return nil }
 
-func openOutput(r io.Reader, rate int, exclusive bool, f *Signal) (output, error) {
-	w := &winOutput{source: r, rate: rate, notify: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{})}
+func openOutput(r io.Reader, rate int, exclusive bool, f *Signal, route *deviceRoute) (output, error) {
+	w := &winOutput{route: route, source: r, sourceInfo: *f, rate: rate, exclusive: exclusive, notify: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{})}
 	ready := make(chan error, 1)
 	go func() {
 		defer close(w.done)
@@ -319,19 +311,25 @@ func openOutput(r io.Reader, rate int, exclusive bool, f *Signal) (output, error
 			return
 		}
 		defer windows.CoUninitialize()
-		s, e := newSession(rate, exclusive, f)
+		devices, e := deviceEnumerator()
 		if e != nil {
 			ready <- e
 			return
 		}
-		defer s.release()
+		defer devices.release()
+		s, info, e := w.connect(devices.resolveEndpoint, "")
+		if e != nil {
+			ready <- e
+			return
+		}
+		*f = info
 		ready <- nil
-		if w.run(s) != nil {
+		if w.run(devices.resolveEndpoint, s, info) != nil {
 			w.failed.Store(true)
 		}
 	}()
 	if e := <-ready; e != nil {
-		if !exclusive && rate == sampleRate && f.Channels <= 2 {
+		if route.wanted().ID == "" && !exclusive && rate == sampleRate && f.Channels <= 2 {
 			f.Mode = "系统共享"
 			f.OutputRate = rate
 			f.OutputBits = 0
@@ -364,119 +362,6 @@ func (w *winOutput) readBlocks(free <-chan []byte, data chan<- []byte, width int
 		}
 		if e != nil {
 			return
-		}
-	}
-}
-
-func (w *winOutput) run(s *sessionOut) error {
-	width := int(s.format.Channels) * 4
-	free := make(chan []byte, 9)
-	data := make(chan []byte, 9)
-	for i := 0; i < cap(free); i++ {
-		free <- make([]byte, (w.rate/100)*width)
-	}
-	go w.readBlocks(free, data, width)
-	buf := make([]byte, int(s.frames)*width)
-	var block []byte
-	var cursor int
-	started, eof := false, false
-	total := int64(0)
-	previous := -1.
-	var eq deckEQ
-	m, _ := w.source.(*metered)
-	var tick *time.Ticker
-	defer func() {
-		if tick != nil {
-			tick.Stop()
-		}
-	}()
-	for {
-		if !w.active.Load() {
-			if started {
-				s.audio.call(11)
-				started = false
-			}
-			if tick != nil {
-				tick.Stop()
-				tick = nil
-			}
-			select {
-			case <-w.quit:
-				return nil
-			case <-w.notify:
-				continue
-			}
-		}
-		if tick == nil {
-			tick = time.NewTicker(8 * time.Millisecond)
-		}
-		var padding uint32
-		if s.audio.call(6, uintptr(unsafe.Pointer(&padding))) != 0 || padding > s.frames {
-			return errDevice
-		}
-		w.rendered.Store(max(0, total-int64(padding)*int64(width)))
-		size := int(s.frames-padding) * width
-		n := 0
-	fill:
-		for n < size && !eof {
-			if block == nil {
-				select {
-				case b, ok := <-data:
-					if !ok {
-						eof = true
-						break fill
-					}
-					block = b
-					cursor = 0
-				default:
-					break fill
-				}
-			}
-			k := copy(buf[n:size], block[cursor:])
-			n += k
-			cursor += k
-			if cursor == len(block) {
-				free <- block
-				block = nil
-			}
-		}
-		if n > 0 {
-			target := math.Float64frombits(w.volume.Load())
-			if m != nil && m.stream != nil && !m.stream.exclusive {
-				eq.render(buf[:n], total/int64(width), width, m.stream.plan.Load(), target)
-			}
-			var ptr *byte
-			count := uintptr(n / width)
-			if s.render.call(3, count, uintptr(unsafe.Pointer(&ptr))) != 0 || ptr == nil {
-				return errDevice
-			}
-			dest := unsafe.Slice(ptr, int(count)*int(s.format.Align))
-			if previous < 0 {
-				previous = target
-			}
-			convertPCM(dest, buf[:n], s.format, previous, target)
-			previous = target
-			if s.render.call(4, count, 0) != 0 {
-				return errDevice
-			}
-			total += int64(n)
-		}
-		if !started && (n > 0 || padding > 0) {
-			if s.audio.call(10) != 0 {
-				return errDevice
-			}
-			started = true
-		}
-		if eof && n == 0 && padding == 0 {
-			w.rendered.Store(total)
-			w.ended.Store(true)
-			return nil
-		}
-		select {
-		case <-w.quit:
-			return nil
-		case <-tick.C:
-		case <-w.notify:
 		}
 	}
 }

@@ -222,6 +222,9 @@ func (u *UI) modal() {
 	u.button("x", R{x + width - 60, 22, 38, 38}, "close", "关闭", 20, sub, u.dismissPanel)
 	var caption string
 	switch kind {
+	case "outputs":
+		caption = u.outputCaption()
+		u.button("output-refresh", R{x + width - 105, 22, 38, 38}, "reload", "刷新设备", 19, sub, u.scanOutputs)
 	case "inspect":
 		caption = u.inspect.caption()
 	case "quality":
@@ -426,6 +429,12 @@ func (u *UI) menuRowSize(j int, a action) (int, int) {
 	if u.drawer == "quality" {
 		height = 49
 	}
+	if u.drawer == "outputs" {
+		height = 58
+		if j == 0 && a.detail != "" {
+			height = 76
+		}
+	}
 	if a.fn == nil && (u.drawer == "job" || u.drawer == "inspect" || u.drawer == "account" || u.drawer == "service") && a.detail == "" {
 		height = max(46, 22+21*min(8, (len([]rune(a.title))+19)/20))
 	}
@@ -489,8 +498,8 @@ func (u *UI) panelRow(id string, row R, a action) {
 	}
 	kind := u.drawer
 	compact := u.panel.compact
-	option := kind == "options" || (kind == "quality" || kind == "sound") && (a.icon == "circle" || a.icon == "checked")
-	toggle := a.detail == "开" || a.detail == "关"
+	option := kind == "options" || kind == "outputs" || (kind == "quality" || kind == "sound") && (a.icon == "circle" || a.icon == "checked")
+	toggle := kind != "outputs" && (a.detail == "开" || a.detail == "关")
 	checked := option && a.icon == "checked"
 	color, ic := fg, sub
 	if a.fn == nil {
@@ -560,6 +569,15 @@ func (u *UI) panelRow(id string, row R, a action) {
 		end -= 23
 	}
 
+	if kind == "outputs" {
+		if a.detail != "" {
+			u.text(R{x, row.y + 5, end - x, 25}, a.title, 14, color, true)
+			u.rawTypeset(R{x, row.y + 29, end - x, row.h - 34}, a.detail, 12, sub, false, 2, bodyText)
+		} else {
+			u.rawTypeset(R{x, row.y + 4, end - x, row.h - 8}, a.title, 14, color, checked, 2, bodyText)
+		}
+		return
+	}
 	if kind == "lists" && a.icon == "list" {
 		u.mediaText(R{x, row.y, end - x, row.h}, a.title, 14, color, false)
 		return

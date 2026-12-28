@@ -83,14 +83,14 @@ func TestNativePrecision(t *testing.T) {
 }
 
 // Avoid taking over an endpoint with an active shared-mode user in the opt-in probe.
-func idleDevice(t *testing.T) (int, int) {
+func idleDevice(t *testing.T, device OutputDevice) (int, int) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := windows.CoInitializeEx(0, windows.COINIT_MULTITHREADED); err != nil {
 		t.Skip("COM unavailable")
 	}
 	defer windows.CoUninitialize()
-	d, err := defaultDevice()
+	d, err := selectedDevice(device)
 	if err != nil {
 		t.Skip("no endpoint")
 	}
@@ -149,10 +149,10 @@ func TestExclusiveSilence(t *testing.T) {
 	if os.Getenv("MUSICDL_TEST_EXCLUSIVE") != "1" {
 		t.Skip("opt-in only")
 	}
-	rate, bits := idleDevice(t)
+	rate, bits := idleDevice(t, OutputDevice{})
 	f := Signal{Rate: rate, Bits: bits}
 	r := &metered{source: bytes.NewReader(make([]byte, rate*frameBytes))}
-	w, e := openOutput(r, rate, true, &f)
+	w, e := openOutput(r, rate, true, &f, &deviceRoute{})
 	if e != nil {
 		t.Fatal(e)
 	}

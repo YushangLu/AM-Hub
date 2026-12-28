@@ -84,12 +84,14 @@ type Player struct {
 	volume       float64
 	closed       bool
 	exclusive    bool
+	device       OutputDevice
 	active       *stream
 	makeOutput   func(io.Reader) (output, error)
 	outputLayout func() uint32
 	wg           sync.WaitGroup
 }
 type stream struct {
+	route     deviceRoute
 	plan      atomic.Pointer[mixPlan]
 	master    atomic.Uint64
 	meter     atomic.Pointer[levelMeter]
@@ -111,9 +113,19 @@ func (s *stream) stride() int {
 	return frameBytes
 }
 
-func New() *Player             { return &Player{volume: 0.8} }
-func (p *Player) State() State { p.mu.Lock(); defer p.mu.Unlock(); return p.state }
-func finite(v float64) bool    { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+func New() *Player { return &Player{volume: 0.8} }
+func (p *Player) State() State {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.state
+	if s := p.active; s != nil {
+		if current := s.route.current.Load(); current != nil {
+			state.Signal = *current
+		}
+	}
+	return state
+}
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 func (p *Player) Play(source string, start, duration float64) error {
 	source = strings.TrimSpace(source)
 	if source == "" || strings.ContainsRune(source, 0) {
@@ -170,6 +182,9 @@ func (p *Player) begin(start, duration float64, paused bool, from *Transition) {
 	p.state = State{Duration: duration, Position: start, Loading: !paused, Paused: paused}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &stream{from: from, exclusive: p.exclusive, rate: sampleRate, cancel: cancel, wake: make(chan struct{}, 1)}
+	s.route.changed = make(chan struct{}, 1)
+	device := p.device
+	s.route.request.Store(&device)
 	p.active = s
 	if p.visual {
 		s.meter.Store(new(levelMeter))
@@ -352,6 +367,9 @@ func (p *Player) finish(s *stream, msg string) {
 	}
 	p.active = nil
 	state := &p.state
+	if current := s.route.current.Load(); current != nil {
+		state.Signal = *current
+	}
 	state.Error = msg
 	state.Playing = false
 	state.Paused = false
@@ -408,7 +426,7 @@ func (p *Player) loop(ctx context.Context, s *stream, source string, live Source
 				if p.outputLayout != nil {
 					info.layout = p.outputLayout()
 				} else {
-					info.layout = surroundLayout()
+					info.layout = surroundLayout(s.route.wanted())
 				}
 				if info.layout != 0 {
 					s.channels = 6
@@ -483,7 +501,7 @@ func (p *Player) loop(ctx context.Context, s *stream, source string, live Source
 		}
 		out, err = p.makeOutput(reader)
 	} else {
-		out, err = openOutput(counter, s.rate, s.exclusive, &info)
+		out, err = openOutput(counter, s.rate, s.exclusive, &info, &s.route)
 	}
 	if err != nil {
 		p.finish(s, "音频设备无法启动，请检查输出设备")

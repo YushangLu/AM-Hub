@@ -247,6 +247,7 @@ type UI struct {
 	anchor      R
 	lineset     map[iconKey]paint.ImageOp
 	panel       panelState
+	outputs     outputMenu
 	deck        deckState
 	blocked     bool
 	stage       playerStage

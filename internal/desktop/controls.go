@@ -292,6 +292,8 @@ func (u *UI) actions() (string, []action) {
 		return "下载音质", a
 	case "sound":
 		return "播放音质与输出", u.soundActions()
+	case "outputs":
+		return "输出设备", u.outputActions()
 	case "settings":
 		prefs := &u.db.Preferences
 		add("audio", "下载音质", qualityTitle(p), gotoPop("quality"))

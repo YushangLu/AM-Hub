@@ -39,6 +39,7 @@ type Record struct {
 	Repeat                               int
 	AutoMix                              bool
 	StreamMode                           string
+	OutputDevice                         player.OutputDevice
 	LosslessOnly, Exclusive              bool
 	ShuffleOrder                         []int
 	Shuffle, ReduceMotion, OfflineLyrics bool

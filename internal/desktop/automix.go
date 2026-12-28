@@ -37,6 +37,7 @@ func (u *UI) planMix() {
 	}
 	next := player.New()
 	next.SetVolume(r.Volume)
+	next.SetOutputDevice(r.OutputDevice)
 	link := u.audio.Arm(next)
 	if link == nil {
 		return

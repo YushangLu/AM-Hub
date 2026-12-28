@@ -177,7 +177,7 @@ func (u *UI) soundHint(icon string) string {
 	if u.db.Exclusive {
 		return "已暂停 AutoMix，设备不支持时改用共享输出"
 	}
-	return "跟随原采样率，占用默认设备并暂停 AutoMix"
+	return "跟随原采样率，独占当前设备并暂停 AutoMix"
 }
 
 func signalFormat(codec string, bits, rate int) string {
@@ -259,6 +259,10 @@ func (u *UI) soundHeader(r R) int {
 	}
 	u.line(r.x+15, r.y+r.h/2, r.x+r.w-15, r.y+r.h/2, mix(side, fg, .085))
 	top := r.y + r.h + 12
+	if player.DeviceSelectionAvailable {
+		u.outputButton(R{r.x, top - 7, r.w, 37})
+		top += 37
+	}
 	if note == "" && u.started && !u.buffering && u.progress.Signal.Exclusive {
 		note = "独占输出"
 	}

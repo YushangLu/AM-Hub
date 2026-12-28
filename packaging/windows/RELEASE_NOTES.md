@@ -1,23 +1,25 @@
-# AM Hub v2026.12.27.1 · Windows x64
+# AM Hub v2026.12.28.1 · Windows x64
 
 ## 中文
 
-- **全屏歌词** 当前句在原位展开，下一句提前出现。封面取色的光带随低频和鼓点变化。滚轮或拖动可查找歌词，点击跳转，停下后自动回到当前句。按 F11 进入，Esc 退出。
-- **账号连接** 本机服务改用 VirtIO 网卡，有条件时优先尝试 WHPX 加速，保留 TCG 后备。本机三轮空白测试中，服务首次响应时间的中位数从 11.87 秒降至 2.73 秒。此数据不含 Apple 账号验证和网络请求耗时。
-- **曲库排序** 歌曲、专辑、播放列表和艺人可按当前页面提供的名称、日期、曲目数等字段排序。“播放全部”沿用显示顺序，原歌单保持不变。
-- **AutoMix** 共享输出下按节拍选择交接点，分别处理低、中、高频。下一首的高频可以先进入，低频稍后交接。节奏不明确时采用较保守的过渡。
+**播放中也可以换耳机和音箱了。** 点击播放器的音质标识，或打开 **设置 → 播放音质与输出 → 输出设备**。
 
-已有安装可直接运行新版离线安装程序更新。便携版解压即可用。若本机服务遇到启动问题，可按 `INSTALL.txt` 设置 `AMHUB_COMPAT_VM=1`，切回 TCG 和 e1000。
+- **跟随系统** 是默认选项。在 Windows 切换默认输出后，正在播放的歌曲会转到新设备。暂停时切换，恢复播放前会重新确认设备。
+- **只为 AM Hub 选择设备** 可以把音乐固定到耳机或音箱。选择会保存在本机，不会修改 Windows 或其他应用的输出设置。新接入的设备可用列表右上角的刷新按钮查找。
+- **切换时保留进度**，包括暂停状态、播放队列、歌词时间轴和 AutoMix 的两路音频。独占模式会在新设备上重新协商格式，不支持时回到共享模式。修复了部分独占设备在曲尾等待、无法自动切到下一首的问题。
 
-[修改文件、设置与验证方法](https://github.com/YushangLu/AM-Hub/blob/v2026.12.27.1/docs/releases/v2026.12.27.1.md) · [对比上一版](https://github.com/YushangLu/AM-Hub/compare/v2026.12.23.2...v2026.12.27.1)
+**请注意**，指定设备断开时，AM Hub 会暂用 Windows 默认输出，声音可能转到扬声器。重新连接后会自动尝试切回。选择“跟随系统”可取消固定设备。
+
+[修改文件和测试记录](https://github.com/YushangLu/AM-Hub/blob/v2026.12.28.1/docs/releases/v2026.12.28.1.md) · [对比上一版](https://github.com/YushangLu/AM-Hub/compare/v2026.12.27.1...v2026.12.28.1)
 
 ## English
 
-- **Full-screen lyrics** reveal the current line in place with a preview of the next line. Ribbons take their colors from the artwork and respond to bass and drum hits. Scroll or drag to browse, click to seek, or pause browsing to resume following the song. Use F11 to enter and Esc to leave.
-- **Account startup** uses VirtIO networking, tries WHPX when available and keeps TCG as a fallback. In three paired tests on one PC, the median time to the first local service response fell from 11.87 to 2.73 seconds. This measures a blank guest before Apple sign-in.
-- **Sorting** now covers songs, albums, playlists and artists. Available fields depend on the view. Play All follows the visible order and leaves the original playlist intact.
-- **AutoMix** uses beat timing and separate bass, midrange and treble transitions in shared mode. When the rhythm is unclear, it keeps the transition conservative.
+**Switch headphones or speakers during playback.** Click the quality badge, or open **Settings → Playback & output → Output device**.
 
-Run the offline installer to update in place, or extract the portable ZIP. If the local service fails to start, launch AM Hub with `AMHUB_COMPAT_VM=1` to use TCG and e1000.
+- **System default** follows the Windows output during playback. If you change devices while paused, AM Hub checks again before resuming.
+- **Choose a specific device** to route AM Hub independently. The choice is saved locally. Use the refresh button to find newly connected devices.
+- Switching preserves the track position, pause state, queue, synchronized lyrics and both AutoMix streams. Exclusive mode negotiates the format again and falls back to shared mode when needed. This update also fixes a stall at the end of a track on some exclusive endpoints.
 
-[Changes since v2026.12.23.2](https://github.com/YushangLu/AM-Hub/compare/v2026.12.23.2...v2026.12.27.1)
+If your chosen device disconnects, sound may play through the Windows default speakers until the device returns. Choose **System default** to remove the preference.
+
+[Changes since v2026.12.27.1](https://github.com/YushangLu/AM-Hub/compare/v2026.12.27.1...v2026.12.28.1)
